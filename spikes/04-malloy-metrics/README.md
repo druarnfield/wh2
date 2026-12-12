@@ -15,7 +15,7 @@ Setup: `malloy` community extension (build `01c8a26684`, Malloy compiler 0.0.439
 | Region x segment (with distinct count) matches hand-written SQL | Yes, 20 rows, 0 differences |
 | Ad hoc grain with no declared view works | Yes (year x region) |
 | Generated SQL can be extracted and run on its own | Yes, with `malloy sql <statement>` |
-| Mart written back to SQL Server | Yes, 288 rows, revenue total matches |
+| Mart written back to SQL Server | Yes, 288 rows, revenue total matches (`write_mart.sql`) |
 
 ## Speed (5,000,000-row fact, idle machine)
 
@@ -25,7 +25,7 @@ Setup: `malloy` community extension (build `01c8a26684`, Malloy compiler 0.0.439
 | Month x category, later in the same session | 0.10 | 0.05 |
 | Region x segment | 0.29 to 0.56 | 0.13 |
 
-The first Malloy statement in each session pays about 5 seconds to start the embedded compiler. After that the overhead per query is well under a second, and the generated SQL itself runs as fast as the hand-written version (0.09 s).
+The first Malloy statement in each session pays about 5 seconds to start the embedded compiler. After that the overhead per query is well under a second, and the generated SQL run on its own took 0.09 s against 0.05 s for the hand-written version.
 
 ## Observations
 
@@ -47,4 +47,4 @@ The first Malloy statement in each session pays about 5 seconds to start the emb
 
 **works with caveats**
 
-The semantic-layer idea holds: joins and measures are declared once, any grain is one line, and results match hand-written SQL exactly. The caveats are the 5-second compiler start per session, LEFT JOIN semantics, and that the extension is an early prototype.
+The semantic-layer idea holds: joins and measures are declared once, any grain is one line, and results match hand-written SQL (compared with revenue rounded to 2 places and the average to 4). The caveats are the 5-second compiler start per session, LEFT JOIN semantics, and that the extension is an early prototype.

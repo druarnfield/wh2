@@ -17,7 +17,7 @@
 
 **What was already checked on the dev machine (2026-12-12).** The extension built cleanly against DuckDB v2.0.1 and loads into the official v2.0.1 binary. `xmla_discover`, `xmla_execute`, and `CREATE SECRET (TYPE xmla ...)` are all present. No SSAS server was available, so nothing past that is tested.
 
-Keep a text file open and paste in the output of each step. The form at the end summarises it.
+Use **one bash terminal** for the whole runbook: later steps reuse variables set in earlier ones, and the prompts use bash syntax. Keep a text file open and paste in the output of each step. The form at the end summarises it.
 
 ## 1. Check the port is reachable
 
@@ -57,8 +57,9 @@ That build needs glibc 2.25 or newer, so it runs on RHEL 8+, Ubuntu 18.04+, and 
 
 ```bash
 cd ~/ssas-spike
-git clone --depth 1 https://github.com/hugr-lab/xmla-extention.git
+git clone https://github.com/hugr-lab/xmla-extention.git
 cd xmla-extention
+git checkout -q c6112da   # the commit the dev-machine build used
 git submodule update --init --depth 1
 git -C duckdb fetch --depth 1 origin tag v2.0.1
 git -C duckdb checkout -q v2.0.1
@@ -71,7 +72,7 @@ RUN git config --system --add safe.directory '*'
 WORKDIR /src
 EOF
 docker build -t xmla-build -f Dockerfile.build .
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" \
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src:z" \
   -e OVERRIDE_GIT_DESCRIBE=v2.0.1 -e CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" \
   xmla-build make release
 cp build/release/extension/xmla/xmla.duckdb_extension ~/ssas-spike/
@@ -112,11 +113,19 @@ If the load fails with a missing library (`libgssapi_krb5.so.2` or similar), ste
 
 The password is read without echo and passed to DuckDB through a pipe, so it does not land in shell history or a file.
 
-```bash
-read -p "Domain user (DOMAIN\\user or user@domain): " SSAS_USER
-read -s -p "Password: " SSAS_PASS; echo
-SSAS_CATALOG="name of one SSAS database"
+Run each of the next two commands **on its own** and answer its prompt before pasting anything else. Pasting them together can feed the second line to the first prompt.
 
+```bash
+IFS= read -r -p "Domain user (DOMAIN\\user or user@domain): " SSAS_USER
+```
+
+```bash
+IFS= read -r -s -p "Password: " SSAS_PASS; echo
+```
+
+Then define the helper and test the connection:
+
+```bash
 q() { printf '%s' "$1" | sed "s/'/''/g"; }
 ssas() {
   ./duckdb -unsigned -init <(cat <<SQL
@@ -131,6 +140,12 @@ ssas -c "SELECT * FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS');"
 ```
 
 Expected: one row per SSAS database you can see. Record how many rows and the column names.
+
+Pick one of those databases for the remaining steps:
+
+```bash
+SSAS_CATALOG="name of one SSAS database from the list above"
+```
 
 Known errors:
 - `xmla: no usable credential for the requested mechanism` means the NTLM plugin is not installed or not registered. This is what the dev machine reports without `gss-ntlmssp`. Recheck step 4, and confirm a file mentioning `ntlmssp` exists under `/etc/gss/mech.d/`.
@@ -168,7 +183,7 @@ ssas -c ".timer on" -c "SELECT * FROM xmla_execute('secret=ssas', 'EVALUATE TOPN
 ssas -c ".timer on" -c "CREATE TABLE t AS SELECT * FROM xmla_execute('secret=ssas', 'EVALUATE Sales', catalog := '$SSAS_CATALOG'); SELECT count(*) FROM t; DESCRIBE t;"
 ```
 
-Record: the row count, the run time for the full-table query, and the column names and types that `DESCRIBE` shows.
+The second command pulls a whole table from the server, so choose a table of modest size. Record: the row count, the run time for the full-table query, and the column names and types that `DESCRIBE` shows.
 
 Then one aggregate, replacing the column and measure names:
 

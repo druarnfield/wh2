@@ -4,21 +4,21 @@ Date: 2026-12-12
 
 Environment: DuckDB v2.0.1, linux_amd64, 16 cores. SQL Server 2019 and Oracle AI Database 26ai Free in Docker on the same host. All timings are from an idle machine and a same-host network, so they are best cases.
 
-Each spike's detail is in its own `spikes/NN-*/README.md`.
+Each spike's detail is in its own `spikes/NN-*/README.md`. Some one-off measurements were not saved to log files; the READMEs say which.
 
 ## Summary
 
 | # | Capability | Verdict | Key number or caveat | What it means for the tool |
 |---|---|---|---|---|
-| 1 | Bulk write DuckDB -> SQL Server | works with caveats | 1,140,000 rows/sec by CTAS; `bcp` reference 177,000 | No custom bulk loader needed. The tool should own target DDL: CTAS makes heaps with `nvarchar(max)`, and loading a pre-built table is 3 to 4 times slower. |
+| 1 | Bulk write DuckDB -> SQL Server | works with caveats | 1,140,000 rows/sec by CTAS; 272,000 to 328,000 into a pre-built table; `bcp` reference 177,000 end to end | Fast enough either way, but the headline speed is CTAS only, which makes heaps with `nvarchar(max)`. Loading a properly designed table is about 4 times slower. ODBC was not tested (no extension for v2.0.1). |
 | 1 | Read SQL Server -> DuckDB | works | 625,000 rows/sec; filters and aggregates pushed down | Mirroring a warehouse locally is practical. |
-| 2 | Read Oracle | works with caveats | 682,000 rows/sec; filters and aggregates pushed down; no Oracle client | Oracle sources need no client install. Dates before 1582 shift, and unconstrained NUMBER needs a setting before attach. |
+| 2 | Read Oracle | works with caveats | 682,000 rows/sec; filters and aggregates pushed down; no Oracle client | Oracle sources need no client install. A year-1 date shifted by two days, and unconstrained NUMBER needs a setting before attach. |
 | 2 | Oracle -> SQL Server | works with caveats | 102,000 rows/sec in one statement; 345,000 in two steps | Land in DuckDB first, then write. This replaces a linked-server copy. |
 | 3 | SSAS via xmla | pending | Not published anywhere; built from source and loads into v2.0.1 unsigned | Untested against a server. Runbook at `spikes/03-ssas-xmla/RUNBOOK.md`. If it works, the tool must ship or build this extension itself. |
-| 4 | Malloy semantic layer over the mirror | works with caveats | Matches hand-written SQL exactly; about 5 s start-up per session | Joins and measures can be declared once. The extension is an early prototype. |
+| 4 | Malloy semantic layer over the mirror | works with caveats | Matches hand-written SQL; about 5 s start-up per session | Joins and measures can be declared once. The extension is an early prototype. |
 | 5 | T-SQL in (queries) | works with caveats | 5 of 10 same as SQL Server; 1 silently different | Not a drop-in. Needs shims and a tested allow-list of constructs. |
 | 5 | T-SQL in (dbt-duckdb) | works with caveats | Both approaches run; unmodified T-SQL model files work with the session dialect | Local dbt dev is mechanically possible. Coverage is the limit, not dbt. |
-| 5 | T-SQL out (metric pushed to SQL Server) | works with caveats | 2 mechanical edits, then exact match; 3.6 s against 8.1 s for the round trip | A metric defined in Malloy can run inside SQL Server with no data movement, if the tool post-processes the SQL. |
+| 5 | T-SQL out (metric pushed to SQL Server) | works with caveats | 2 mechanical edits, then results match; 3.6 s against 8.1 s for the round trip, before Malloy start-up and the write-back | A metric defined in Malloy can run inside SQL Server with no data movement, if the tool post-processes the SQL. |
 
 Nothing tested came back as "doesn't work".
 
@@ -26,12 +26,12 @@ Nothing tested came back as "doesn't work".
 
 - `mssql` v0.3.0, `oracle_scanner` 0.9.0, `malloy` (build 01c8a26684), and `polyglot` v0.7.0 all install from the community repository into DuckDB v2.0.1 and load together in one process. Malloy and polyglot were confirmed working in the same session. The concern that they needed different DuckDB versions did not materialise.
 - `xmla` is not published for v2.0.1, v2.0.0, or v1.5.6. It builds from source against the v2.0.1 tag in about 15 minutes and loads only with unsigned extensions allowed.
-- Every one of these extensions loads only into the exact DuckDB version it was built for. A Go binary that embeds DuckDB is therefore pinned to whatever version all five support, and upgrading DuckDB means waiting for all of them.
+- These extensions load only into the exact DuckDB version they were built for (documented for polyglot and malloy, observed for xmla, assumed for the rest). A Go binary that embeds DuckDB is therefore pinned to whatever version all five support, and upgrading DuckDB means waiting for all of them.
 - Three of the five (`mssql`, `malloy`, `xmla`) describe themselves as experimental or early.
 
 ## What the tool can be
 
-**Linked-server replacement.** This is the strongest result. DuckDB reads Oracle and SQL Server at 600,000 to 700,000 rows per second with filters pushed down, and writes to SQL Server at over a million rows per second, with every tested type surviving the round trip. The Go tool does not need its own bulk loader. It does need to manage target table DDL, handle out-of-range dates, and stage through DuckDB instead of streaming source-to-target. Excel ingestion was out of scope and is still untested, and SSAS is pending.
+**Linked-server replacement.** This is the strongest result. DuckDB reads Oracle and SQL Server at 600,000 to 700,000 rows per second with filters pushed down, and writes to SQL Server at over a million rows per second when it creates the table itself, with every tested type surviving the round trip. Writing into a pre-built table, which is what a tool that manages target DDL would do, measured about 300,000 rows per second: still faster than the `bcp` reference end to end, but not the headline figure. Whether the Go tool can do without its own bulk loader depends on closing that gap (first open question below). It also needs to handle out-of-range dates and stage through DuckDB instead of streaming source-to-target. Excel ingestion was out of scope and is still untested, and SSAS is pending.
 
 **Semantic layer.** The round trip works: mirror the star schema out, define joins and measures once in Malloy, compute any grain, write marts back. Results match hand-written SQL to the row. The more interesting result is that the round trip may be avoidable: Malloy's generated SQL translates to T-SQL and runs in SQL Server with the same answer, after two edits a tool can make automatically. That would make the tool a metric compiler for SQL Server, with DuckDB needed only to do the compiling. This was shown for one metric with two joins; distinct counts, more complex measures, and Malloy's nested queries were not tried in T-SQL.
 

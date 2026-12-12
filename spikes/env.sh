@@ -10,9 +10,9 @@ export MSSQL_DB="wh_spike"
 export ORA_USER="wh_spike"
 
 # Read values literally, the same way docker's env_file does (no quote processing).
+# Not exported: only the helper functions below need them, so child processes do not inherit them.
 MSSQL_SA_PASSWORD="$(sed -n 's/^MSSQL_SA_PASSWORD=//p' "$HOME/mssql/.env")"
 ORACLE_PWD="$(sed -n 's/^ORACLE_PWD=//p' "$HOME/oracle/.env")"
-export MSSQL_SA_PASSWORD ORACLE_PWD
 
 # Escape a value for use inside a single-quoted SQL string.
 _sq() { printf '%s' "$1" | sed "s/'/''/g"; }
@@ -48,13 +48,16 @@ ddb_ms() { "$DUCKDB" -no-agent -init <(_ms_sql) "$@"; }
 ddb_all() { "$DUCKDB" -no-agent -init <(_ms_sql; _ora_sql) "$@"; }
 
 # sqlcmd inside the mssql container. Usage: mssql_q -d wh_spike -Q "SELECT 1"
+# The password is read from the container's own environment and handed to sqlcmd through
+# SQLCMDPASSWORD, so it never appears on a command line.
 mssql_q() {
   docker exec -i mssql sh -c \
-    '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -b "$@"' sh "$@"
+    'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b "$@"' sh "$@"
 }
 
 # sqlplus inside the oracle container as SYSTEM on FREEPDB1. SQL is read from stdin.
+# The CONNECT line is sent on stdin, so the password never appears on a command line.
 ora_q() {
   docker exec -i oracle sh -c \
-    'sqlplus -s -L system/"$ORACLE_PWD"@//localhost:1521/FREEPDB1'
+    '{ printf "CONNECT system/\"%s\"@//localhost:1521/FREEPDB1\n" "$ORACLE_PWD"; cat; } | sqlplus -s -L /nolog'
 }

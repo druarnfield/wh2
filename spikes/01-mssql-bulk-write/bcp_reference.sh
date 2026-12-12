@@ -19,6 +19,8 @@ CREATE TABLE dbo.fact_sales_bcp (
 echo "== copy file into container"
 time docker cp "$CSV" mssql:/tmp/fact_sales.csv
 
+# bcp has no password environment variable, so -P puts the password on bcp's command line
+# inside the container for the length of the load. Acceptable for a local throwaway dev server only.
 echo "== bcp in"
 time docker exec mssql sh -c \
   '/opt/mssql-tools18/bin/bcp dbo.fact_sales_bcp in /tmp/fact_sales.csv -S localhost -d wh_spike -U sa -P "$MSSQL_SA_PASSWORD" -u -c -t "|" -b 100000 -h TABLOCK' | tail -4

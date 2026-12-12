@@ -15,11 +15,11 @@ Tables appear directly under the attached database (`o.T_ORDERS`), scoped to the
 | NUMBER(10), NUMBER(18) | BIGINT | Yes | |
 | NUMBER(18,4) | DECIMAL(18,4) | Yes | |
 | DATE (with time part) | TIMESTAMP | Yes | Time part kept (`13:14:15`) |
-| DATE before 1582 | TIMESTAMP | Shifted | `0001-01-01` arrives as `0001-12-30 (BC)`, two days earlier. See caveats. |
+| DATE `0001-01-01` | TIMESTAMP | Shifted | Arrives as `0001-12-30 (BC)`, two days earlier. See caveats. |
 | TIMESTAMP(6) | TIMESTAMP | Yes | Microseconds kept, including `9999-12-31 23:59:59.999999` |
 | VARCHAR2 with non-ASCII | VARCHAR | Yes | |
 | NVARCHAR2 with non-ASCII | VARCHAR | Yes | |
-| CLOB (8000 chars) | VARCHAR | Yes | Full length |
+| CLOB (8000 chars) | VARCHAR | Length correct | Checked by length only |
 | NULLs in every column | | Yes | |
 
 ## Pushdown
@@ -46,11 +46,13 @@ Streaming straight from Oracle into SQL Server is about 3.4 times slower than la
 
 Counts and sums match: yes (1,000,000 rows, total 249,995,000.00 on all three systems).
 
-Column types created: `bigint`, `decimal(12,2)`, `decimal(18,4)`, `datetime2(6)`, and `nvarchar(max)` for every string and CLOB column. Non-ASCII text and the 8000-character CLOB arrived intact.
+Column types created for `T_ORDERS`: `bigint`, `decimal(12,2)`, `datetime2(6)`, and `nvarchar(max)` for the string column.
+
+The type table `T_TYPES` failed to copy as a whole because of its year-1 date (see caveats; the error is in `out/copy_through.log`). It was then copied with that one value replaced by NULL, a one-off command that was not saved to a log. In that copy `NUMBER(18,4)` became `decimal(18,4)`, both timestamps became `datetime2(6)`, every string and CLOB column became `nvarchar(max)`, the non-ASCII text matched, and the CLOB had length 8000.
 
 ## Caveats
 
-- **Dates before 1582 shift, and year-1 dates cannot be copied to SQL Server.** The extension converts Oracle's calendar to DuckDB's, which moves `0001-01-01` two days back into 1 BC. The `mssql` extension then refuses that value because it is outside SQL Server's range, so the whole copy fails with a clear error. Sentinel dates such as `0001-01-01` are common in source systems, so a pipeline needs a rule for them.
+- **Very old dates shift, and year-1 dates cannot be copied to SQL Server.** `0001-01-01` arrived two days earlier, in 1 BC. That fits a conversion from the Julian calendar Oracle uses for early dates, in which case every date before October 1582 would be affected, but only this one value was tested. The `mssql` extension then refuses that value because it is outside SQL Server's range, so the whole copy fails with a clear error. Sentinel dates such as `0001-01-01` are common in source systems, so a pipeline needs a rule for them.
 - Unconstrained `NUMBER` columns arrive as text unless `oracle_unconstrained_number` is set before attaching.
 - One-statement copy-through is slow; use two steps.
 
@@ -64,4 +66,4 @@ Column types created: `bigint`, `decimal(12,2)`, `decimal(18,4)`, `datetime2(6)`
 
 **works with caveats**
 
-Reads are fast, types are right, and pushdown works without an Oracle client. The caveats are the pre-1582 date shift, the attach-time number setting, and the slow one-statement path to SQL Server.
+Reads are fast, types are right, and pushdown works without an Oracle client. The caveats are the early-date shift, the attach-time number setting, and the slow one-statement path to SQL Server.

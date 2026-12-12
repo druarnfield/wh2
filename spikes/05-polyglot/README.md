@@ -23,13 +23,13 @@ Each query ran on DuckDB through `polyglot_query(sql, 'tsql')` and on SQL Server
 
 Five of ten match. Of the five that do not, one is a documented limit (`@variables`), three fail loudly, and one (`q05`) silently returns different values, which is the dangerous kind.
 
-`IIF`, string `+`, `CONVERT` with a style, and `CROSS APPLY` are all everyday T-SQL, so a real project would hit these gaps on most models.
+`IIF`, string `+`, `CONVERT` with a style, and `CROSS APPLY` are all everyday T-SQL, so a real project should expect to hit these gaps. Ten hand-picked queries do not give a coverage percentage.
 
 **Shim macros close some gaps.** Defining `CREATE MACRO iif(c, a, b) AS CASE WHEN c THEN a ELSE b END` in the DuckDB database made `q02` match SQL Server. The same trick should work for other untranslated functions, but not for operators such as string `+` or for syntax such as `CROSS APPLY`.
 
-**One hazard.** `polyglot_transpile` on `q10` returned nonsense (`sold_at >= ABS("from")`) without an error, while `polyglot_query` on the same text raised a clear "Unsupported" error. Do not trust `polyglot_transpile` output without running it.
+**One hazard.** `polyglot_transpile` on `q10` returned nonsense (`sold_at >= ABS("from")`) without an error, while `polyglot_query` on the same text raised a clear "Unsupported" error. Do not trust `polyglot_transpile` output without running it. Its text can also differ from what `polyglot_query` executes: for `q09` it shows `quantity / 5`, which is not integer division in DuckDB, yet `polyglot_query` returned integer results. The T-SQL-out test below relies on `polyglot_transpile`.
 
-Session dialect (`SET SESSION polyglot_input_dialect = 'tsql'`): plain T-SQL queries work, and `CREATE TABLE ... AS` works under it. `SELECT ... INTO` reported "Table already exists" on a fresh name, so treat it as unreliable.
+Session dialect (`SET SESSION polyglot_input_dialect = 'tsql'`): plain T-SQL queries work, and `CREATE TABLE ... AS` works under it. `SELECT ... INTO dbo.t` runs, but it creates the table in the default schema (`main.t`), dropping the `dbo` qualifier.
 
 ### Through dbt-duckdb
 
@@ -56,7 +56,7 @@ The SQL that Malloy generated for month x category was translated with `polyglot
 | Translate Malloy's DuckDB SQL to T-SQL | Yes. Identifiers become `[bracketed]`, `COALESCE` becomes `ISNULL`, the division gets a `NULLIF` guard. |
 | SQL Server executes it unedited | No: `Incorrect syntax near ')'` |
 | Manual edits needed | Two. `GROUP BY 1, 2` must name the expressions, and the outer `SELECT * FROM (...)` needs an alias. |
-| Results match the DuckDB mart | Yes after the two edits: 288 rows, 0 differences |
+| Results match the DuckDB mart | Yes after the two edits: 288 rows, 0 differences with revenue rounded to 2 places and the average to 4 |
 
 Both edits are mechanical and could be automated: the first by rewriting ordinals, the second by taking Malloy's inner query without the wrapper.
 
@@ -78,6 +78,6 @@ SQL Server ran the aggregate over an unindexed heap, so 3.6 s is close to its wo
 
 ## Verdict
 
-T-SQL in: **works with caveats**. The mechanism is sound and dbt runs unmodified T-SQL model files, but translation coverage is about half of common T-SQL, with one silent wrong answer among the gaps.
+T-SQL in: **works with caveats**. The mechanism is sound and dbt runs unmodified T-SQL model files, but half of the ten test queries hit a translation gap, one of them silently.
 
 T-SQL out: **works with caveats**. Results match after two mechanical edits that a tool could apply automatically.
