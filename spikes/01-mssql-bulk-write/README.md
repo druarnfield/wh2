@@ -8,27 +8,27 @@ Setup: 5,000,000-row `fact_sales` (10 columns), SQL Server 2019 in Docker on the
 
 | Route | Seconds | Rows/sec | Notes |
 |---|---|---|---|
-| A. CTAS, default writers | 9.6 | 519,000 | Fastest. Parallel BCP sessions. |
-| B. CTAS, 1 writer | 26.6 | 188,000 | `mssql_copy_parallel_writers = 1` |
-| C. INSERT SELECT, existing table | 18.1 | 277,000 | |
-| D. COPY (FORMAT bcp), existing table | 24.1 | 207,000 | Slower than CTAS; not investigated. |
-| Reference: CSV export + docker cp + bcp | 29.3 | 171,000 | export 2.6 s, cp 3.4 s, bcp 23.2 s |
+| A. CTAS, default writers | 4.4 | 1,140,000 | Fastest. Parallel BCP sessions. |
+| B. CTAS, 1 writer | 18.3 | 273,000 | `mssql_copy_parallel_writers = 1` |
+| C. INSERT SELECT, existing table | 15.2 | 328,000 | |
+| D. COPY (FORMAT bcp), existing table | 18.4 | 272,000 | |
+| Reference: CSV export + docker cp + bcp | 28.2 | 177,000 | export 2.3 s, cp 3.0 s, bcp 22.9 s |
 
-Every route loaded all 5,000,000 rows. The best extension route is about 3 times faster than the `bcp` reference end to end, and the single-writer route roughly matches `bcp` alone.
+Every route loaded all 5,000,000 rows. CTAS with parallel writers is about 6 times faster than the `bcp` reference end to end. Loading into an existing table (routes C and D) runs at about single-writer speed, 3 to 4 times slower than CTAS; why was not investigated.
+
+These timings were taken on an idle machine. A first pass taken while a large compile was running gave 9.6 s for route A and 22.1 s for the full read, so both directions are sensitive to CPU contention.
 
 ## Read speed
 
 | Operation | Seconds | Rows/sec |
 |---|---|---|
-| Full read of fact_sales into DuckDB | 22.1 | 226,000 |
+| Full read of fact_sales into DuckDB | 8.0 | 625,000 |
 
 Filter pushdown: yes, and the aggregate too. The whole query ran in SQL Server and returned one row:
 
     SELECT COUNT_BIG(*) AS [count_star()], SUM([net_amount]) AS [sum(net_amount)]
     FROM [dbo].[fact_sales]
     WHERE (([date_key] BETWEEN @p0 AND @p1) AND ([store_key] = @p2))
-
-Reading is the slow direction: about 2.3 times slower than the best write.
 
 ## Fidelity
 
@@ -61,7 +61,7 @@ All columns are created nullable, and tables are heaps with no keys or indexes.
 
 ## Caveats
 
-- Every string column becomes `nvarchar(max)`. Such columns cannot be index keys and make joins and grouping slower in SQL Server. A real pipeline should create the target table with sized types first and load with INSERT (route C), or the tool should generate that DDL.
+- Every string column becomes `nvarchar(max)`. Such columns cannot be index keys and make joins and grouping slower in SQL Server. Creating the target table with sized types first and loading with INSERT (route C) avoids that but costs the CTAS speed advantage.
 - CTAS creates heaps with nullable columns. Keys and indexes have to be added afterwards.
 - The extension describes itself as experimental.
 
@@ -73,4 +73,4 @@ None. Every statement ran as written.
 
 **works with caveats**
 
-The extension is fast enough to be the daily path in both directions and round-trips every tested type exactly. The Go tool does not need its own bulk loader. The caveat is table design: CTAS output is not warehouse-quality, so the tool should own target DDL.
+The extension is fast enough to be the daily path in both directions and round-trips every tested type exactly. The Go tool does not need its own bulk loader. The caveat is table design: the fast route (CTAS) produces heaps with `nvarchar(max)` strings, and the route that respects a pre-built table is 3 to 4 times slower. The tool should own target DDL, and the slow existing-table path is worth a closer look.

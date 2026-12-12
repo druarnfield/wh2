@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
+
+ora_q <<SQL
+WHENEVER SQLERROR CONTINUE
+DROP USER wh_spike CASCADE;
+WHENEVER SQLERROR EXIT FAILURE
+CREATE USER wh_spike IDENTIFIED BY "${ORACLE_PWD}" QUOTA UNLIMITED ON USERS;
+GRANT CREATE SESSION, CREATE TABLE TO wh_spike;
+
+CREATE TABLE wh_spike.t_types (
+  id      NUMBER(10) PRIMARY KEY,
+  n_plain NUMBER,
+  n_int   NUMBER(18),
+  n_dec   NUMBER(18,4),
+  d       DATE,
+  ts      TIMESTAMP(6),
+  v       VARCHAR2(200),
+  nv      NVARCHAR2(200),
+  c       CLOB
+);
+INSERT INTO wh_spike.t_types VALUES (1, 123456789.123456789, 123456789012345678, 12345678901234.5678,
+  TO_DATE('2024-02-29 13:14:15', 'YYYY-MM-DD HH24:MI:SS'),
+  TO_TIMESTAMP('2024-02-29 23:59:59.123456', 'YYYY-MM-DD HH24:MI:SS.FF6'),
+  'plain ascii', N'plain ascii', TO_CLOB(RPAD('x', 4000, 'x')) || TO_CLOB(RPAD('y', 4000, 'y')));
+INSERT INTO wh_spike.t_types VALUES (2, -0.000001, -1, -0.0001,
+  DATE '0001-01-01', TIMESTAMP '9999-12-31 23:59:59.999999',
+  UNISTR('Zo\00EB \5C71\7530 \0141ukasz'), UNISTR('Zo\00EB \5C71\7530 \0141ukasz'),
+  TO_CLOB(UNISTR('\5C71\7530')));
+INSERT INTO wh_spike.t_types VALUES (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+COMMIT;
+
+CREATE TABLE wh_spike.t_orders AS
+SELECT
+  CAST(ROWNUM AS NUMBER(12))                             AS id,
+  CAST(MOD(ROWNUM, 50000) + 1 AS NUMBER(10))             AS customer_id,
+  DATE '2023-01-01' + MOD(ROWNUM, 1096)                  AS order_date,
+  CAST(MOD(ROWNUM * 7919, 50000) / 100 AS NUMBER(12,2))  AS amount,
+  CAST(CASE MOD(ROWNUM, 4) WHEN 0 THEN 'NEW' WHEN 1 THEN 'PAID' WHEN 2 THEN 'SHIPPED' ELSE 'CLOSED' END AS VARCHAR2(10)) AS status
+FROM (SELECT 1 FROM dual CONNECT BY LEVEL <= 1000) a
+CROSS JOIN (SELECT 1 FROM dual CONNECT BY LEVEL <= 1000) b;
+
+SELECT 't_types' AS tbl, COUNT(*) AS n FROM wh_spike.t_types
+UNION ALL SELECT 't_orders', COUNT(*) FROM wh_spike.t_orders;
+EXIT
+SQL

@@ -8,3 +8,4 @@ logs/
 *.duckdb
 *.duckdb.wal
 *.duckdb_extension
+.user.yml
