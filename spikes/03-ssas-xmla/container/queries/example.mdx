@@ -1,0 +1,4 @@
+SELECT
+  { [Measures].[Internet Sales Amount] } ON COLUMNS,
+  NON EMPTY [Date].[Calendar Year].MEMBERS ON ROWS
+FROM [Adventure Works]

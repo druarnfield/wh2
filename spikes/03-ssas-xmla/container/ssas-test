@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Test SQL Server Analysis Services access from Linux with DuckDB + the xmla extension.
+set -euo pipefail
+
+EXT=/opt/xmla/xmla.duckdb_extension
+: "${SSAS_PORT:=2383}"
+: "${SSAS_MECHANISM:=ntlm}"
+: "${SSAS_SHOW_ROWS:=20}"
+
+die() { printf 'ssas-test: %s\n' "$*" >&2; exit 2; }
+
+usage() {
+  cat <<'USAGE'
+ssas-test: query SQL Server Analysis Services from Linux (DuckDB + xmla extension)
+
+Commands
+  help                   this text
+  info                   versions and installed auth mechanisms; needs no server
+  check                  port test, then list databases (and cubes/tables if SSAS_CATALOG is set)
+  run FILE|DIR [...]     run each MDX or DAX file (or every .mdx/.dax in a folder);
+                         print row count, time, columns and first rows
+  discover TYPE          run an XMLA discover request, e.g. MDSCHEMA_MEASURES
+  sql "STATEMENT"        run any DuckDB SQL with the connection set up (secret name: ssas)
+  shell                  interactive DuckDB shell with the connection set up
+
+Settings (environment variables)
+  SSAS_HOST              server hostname                         (required)
+  SSAS_PORT              TCP port                                (default 2383)
+  SSAS_USER              DOMAIN\user or user@domain              (required for ntlm)
+  SSAS_PASSWORD          password; if unset you are prompted     (needs: docker run -it)
+  SSAS_PASSWORD_FILE     path to a file holding the password, instead of SSAS_PASSWORD
+  SSAS_CATALOG           SSAS database name                      (required for run)
+  SSAS_MECHANISM         ntlm | kerberos | negotiate             (default ntlm)
+  SSAS_SPN               service principal name, if the server needs one
+  SSAS_SHOW_ROWS         rows of each result to print            (default 20)
+
+Folders
+  /queries               mount your .mdx / .dax files here
+  /out                   if mounted, each result is saved as <name>.csv and <name>.parquet
+
+A query file holds exactly one statement starting with SELECT, WITH, EVALUATE, DEFINE or VAR.
+USAGE
+}
+
+sq() { printf '%s' "$1" | sed "s/'/''/g"; }
+
+load_password() {
+  if [ -z "${SSAS_PASSWORD:-}" ] && [ -n "${SSAS_PASSWORD_FILE:-}" ]; then
+    [ -r "$SSAS_PASSWORD_FILE" ] || die "cannot read SSAS_PASSWORD_FILE ($SSAS_PASSWORD_FILE)"
+    SSAS_PASSWORD="$(head -n 1 "$SSAS_PASSWORD_FILE" | tr -d '\r')"
+  fi
+  if [ -z "${SSAS_PASSWORD:-}" ] && [ -n "${SSAS_USER:-}" ]; then
+    [ -t 0 ] || die "no password: set SSAS_PASSWORD or SSAS_PASSWORD_FILE, or run with 'docker run -it' to be prompted"
+    IFS= read -r -s -p "Password for ${SSAS_USER}: " SSAS_PASSWORD; echo >&2
+  fi
+}
+
+require_connection() {
+  [ -n "${SSAS_HOST:-}" ] || die "SSAS_HOST is required"
+  case "$SSAS_PORT" in ''|*[!0-9]*) die "SSAS_PORT must be a number";; esac
+  if [ "$SSAS_MECHANISM" = "ntlm" ] && [ -z "${SSAS_USER:-}" ]; then die "SSAS_USER is required for ntlm"; fi
+  load_password
+}
+
+# The secret is created from a process substitution, so the password is never on a command line.
+init_sql() {
+  printf ".output /dev/null\n"
+  printf "LOAD '%s';\n" "$EXT"
+  printf "CREATE OR REPLACE SECRET ssas (TYPE xmla, HOST '%s', PORT %s, MECHANISM '%s'" \
+    "$(sq "$SSAS_HOST")" "$SSAS_PORT" "$(sq "$SSAS_MECHANISM")"
+  [ -n "${SSAS_USER:-}" ]     && printf ", USER '%s'" "$(sq "$SSAS_USER")"
+  [ -n "${SSAS_PASSWORD:-}" ] && printf ", PASSWORD '%s'" "$(sq "$SSAS_PASSWORD")"
+  [ -n "${SSAS_SPN:-}" ]      && printf ", SPN '%s'" "$(sq "$SSAS_SPN")"
+  printf ");\n"
+  printf ".output\n"
+}
+
+ddb() { duckdb -no-agent -unsigned -init <(init_sql) "$@" 2> >(grep -v 'Loading resources from' >&2); }
+
+catalog_arg() { [ -n "${SSAS_CATALOG:-}" ] && printf ", catalog := '%s'" "$(sq "$SSAS_CATALOG")" || true; }
+
+cmd_info() {
+  echo "== DuckDB";            duckdb -no-agent --version
+  echo "== xmla extension";    duckdb -no-agent -unsigned -list -noheader -c "LOAD '$EXT'; SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'xmla';"
+  echo "== GSS mechanisms";    cat /etc/gss/mech.d/*.conf 2>/dev/null | grep -v '^#' | grep -v '^$' || echo "(none registered)"
+  echo "== settings";          echo "host=${SSAS_HOST:-<unset>} port=$SSAS_PORT mechanism=$SSAS_MECHANISM user=${SSAS_USER:-<unset>} catalog=${SSAS_CATALOG:-<unset>}"
+}
+
+cmd_check() {
+  require_connection
+  echo "== 1. TCP port $SSAS_HOST:$SSAS_PORT"
+  if timeout 5 bash -c "</dev/tcp/$SSAS_HOST/$SSAS_PORT" 2>/dev/null; then echo "open"
+  else echo "CLOSED or filtered. Check the hostname, the port (named instances do not use 2383) and the firewall."; exit 1; fi
+  echo "== 2. Authenticate and list databases ($SSAS_MECHANISM)"
+  ddb -c "SELECT * FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS');"
+  if [ -n "${SSAS_CATALOG:-}" ]; then
+    echo "== 3. Cubes in $SSAS_CATALOG"
+    ddb -c "SELECT * FROM xmla_discover('secret=ssas', 'MDSCHEMA_CUBES'$(catalog_arg)) LIMIT 50;"
+    echo "== 4. Tables in $SSAS_CATALOG"
+    ddb -c "SELECT * FROM xmla_discover('secret=ssas', 'DBSCHEMA_TABLES'$(catalog_arg)) LIMIT 50;"
+  else
+    echo "Set SSAS_CATALOG to one of the databases above to list its cubes and tables."
+  fi
+  echo "== check passed"
+}
+
+cmd_run() {
+  [ "$#" -ge 1 ] || die "run needs at least one query file, e.g. run /queries/sales.mdx"
+  [ -n "${SSAS_CATALOG:-}" ] || die "SSAS_CATALOG is required for run"
+  require_connection
+  local failed=0 f base save files=() a
+  # A folder argument means every .mdx and .dax file in it, in name order.
+  for a in "$@"; do
+    if [ -d "$a" ]; then
+      while IFS= read -r f; do files+=("$f"); done < <(find "$a" -maxdepth 1 -type f \( -name '*.mdx' -o -name '*.dax' \) | sort)
+    else
+      files+=("$a")
+    fi
+  done
+  [ "${#files[@]}" -ge 1 ] || die "no .mdx or .dax files found in: $*"
+  for f in "${files[@]}"; do
+    [ -r "$f" ] || { echo "ssas-test: cannot read $f" >&2; failed=1; continue; }
+    base="$(basename "${f%.*}")"
+    save=""
+    if [ -d /out ] && [ -w /out ]; then
+      save="COPY result TO '/out/$(sq "$base").csv' (HEADER); COPY result TO '/out/$(sq "$base").parquet' (FORMAT parquet); SELECT 'saved /out/$(sq "$base").csv and .parquet' AS saved;"
+    fi
+    echo "================ $f"
+    if ! ddb -bail \
+      -c "SET VARIABLE stmt = (SELECT trim(content, E' \n\r\t;') FROM read_text('$(sq "$f")'));" \
+      -c ".timer on" \
+      -c "CREATE TEMP TABLE result AS SELECT * FROM xmla_execute('secret=ssas', getvariable('stmt')$(catalog_arg));" \
+      -c ".timer off" \
+      -c "SELECT count(*) AS row_count, (SELECT count(*) FROM (DESCRIBE result)) AS column_count FROM result;" \
+      -c "SELECT column_name, column_type FROM (DESCRIBE result);" \
+      -c "SELECT * FROM result LIMIT ${SSAS_SHOW_ROWS};" \
+      -c "$save"; then
+      echo "ssas-test: FAILED $f" >&2; failed=1
+    fi
+  done
+  return "$failed"
+}
+
+cmd_discover() {
+  [ "$#" -eq 1 ] || die "discover needs one request type, e.g. discover MDSCHEMA_MEASURES"
+  case "$1" in *[!A-Za-z_]*) die "request type must be letters and underscores";; esac
+  require_connection
+  ddb -c "SELECT * FROM xmla_discover('secret=ssas', '$1'$(catalog_arg));"
+}
+
+case "${1:-help}" in
+  help|-h|--help) usage ;;
+  info)     cmd_info ;;
+  check)    cmd_check ;;
+  run)      shift; cmd_run "$@" ;;
+  discover) shift; cmd_discover "$@" ;;
+  sql)      shift; [ "$#" -eq 1 ] || die 'sql needs one quoted statement'; require_connection; ddb -c "$1" ;;
+  shell)    require_connection; exec duckdb -no-agent -unsigned -init <(init_sql) ;;
+  *)        usage >&2; die "unknown command: $1" ;;
+esac

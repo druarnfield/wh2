@@ -9,3 +9,4 @@ logs/
 *.duckdb.wal
 *.duckdb_extension
 .user.yml
+ssas.env

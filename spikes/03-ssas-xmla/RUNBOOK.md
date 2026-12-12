@@ -1,5 +1,7 @@
 # Runbook: query SSAS from DuckDB on Linux
 
+> **Easier route:** the `container/` folder next to this file packages everything below into one Docker image (`ghcr.io/druarnfield/wh2-ssas-test`) with a command that runs your own MDX or DAX files. See `container/README.md`. Use this runbook only if Docker is not available on the work machine.
+
 **Purpose.** Find out whether DuckDB on Linux can read SQL Server Analysis Services using the `xmla` extension. Takes about 30 to 45 minutes.
 
 **You need:**

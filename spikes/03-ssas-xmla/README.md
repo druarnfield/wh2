@@ -2,7 +2,10 @@
 
 **Question.** Can DuckDB on Linux query SSAS over XMLA?
 
-**Status: pending.** No SSAS server is reachable from the dev machine. `RUNBOOK.md` is a standalone procedure to run on a Linux machine at work.
+**Status: pending.** No SSAS server is reachable from the dev machine. Two ways to run the test at work:
+
+- `container/`: a Docker image with DuckDB, the extension, and the NTLM libraries, plus a command that runs your own MDX or DAX files. This is the intended route.
+- `RUNBOOK.md`: the same test by hand, for a machine without Docker.
 
 ## What was done here (2026-12-12)
 
