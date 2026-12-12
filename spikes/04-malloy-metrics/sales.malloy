@@ -1,0 +1,39 @@
+source: dates is duckdb.table('mirror.dim_date') extend {
+  primary_key: date_key
+}
+
+source: customers is duckdb.table('mirror.dim_customer') extend {
+  primary_key: customer_key
+}
+
+source: products is duckdb.table('mirror.dim_product') extend {
+  primary_key: product_key
+}
+
+source: stores is duckdb.table('mirror.dim_store') extend {
+  primary_key: store_key
+}
+
+source: sales is duckdb.table('mirror.fact_sales') extend {
+  join_one: dates with date_key
+  join_one: customers with customer_key
+  join_one: products with product_key
+  join_one: stores with store_key
+
+  measure:
+    order_lines is count()
+    revenue is net_amount.sum()
+    units is quantity.sum()
+    avg_unit_price is revenue / units
+    customers_buying is count(customer_key)
+
+  view: by_month_category is {
+    group_by: dates.year_month, products.category
+    aggregate: revenue, units, avg_unit_price
+  }
+
+  view: by_region_segment is {
+    group_by: stores.region, customers.segment
+    aggregate: revenue, order_lines, customers_buying
+  }
+}
