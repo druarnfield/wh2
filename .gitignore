@@ -1,0 +1,10 @@
+bin/
+data/
+out/
+third_party/
+.venv/
+target/
+logs/
+*.duckdb
+*.duckdb.wal
+*.duckdb_extension
