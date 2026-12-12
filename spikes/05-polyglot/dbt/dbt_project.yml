@@ -1,0 +1,9 @@
+name: wh_spike
+version: "1.0"
+config-version: 2
+profile: wh_spike
+model-paths: ["models"]
+macro-paths: ["macros"]
+models:
+  wh_spike:
+    +materialized: table

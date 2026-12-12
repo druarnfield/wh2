@@ -1,0 +1,7 @@
+version: 2
+sources:
+  - name: mirror
+    schema: mirror
+    tables:
+      - name: fact_sales
+      - name: dim_date

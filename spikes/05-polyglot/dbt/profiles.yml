@@ -1,0 +1,22 @@
+wh_spike:
+  target: wrapped
+  outputs:
+    wrapped:
+      type: duckdb
+      path: "{{ env_var('WH_DB') }}"
+      schema: dbt_wrapped
+      threads: 1
+      extensions:
+        - name: polyglot
+          repo: community
+    session:
+      type: duckdb
+      path: "{{ env_var('WH_DB') }}"
+      schema: dbt_session
+      threads: 1
+      extensions:
+        - name: polyglot
+          repo: community
+      settings:
+        allow_parser_override_extension: strict
+        polyglot_input_dialect: tsql
