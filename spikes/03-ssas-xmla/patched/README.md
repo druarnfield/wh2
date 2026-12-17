@@ -57,7 +57,15 @@ Compare the `Run Time` line and the saved CSV with the same query under the `:re
 
 ## Moving to a newer fork commit
 
-Change `XMLA_REF` in the Dockerfile to the new commit and push; the workflow rebuilds and republishes `:patched`.
+Change `XMLA_REF` in the Dockerfile to the new commit's full id and push; the workflow rebuilds and republishes `:patched`.
+
+The Dockerfile builds in two steps so this is quick. The first step does a full build at a fixed base commit, which is where nearly all the time goes (DuckDB's own core), and GitHub Actions caches it. The second step moves to `XMLA_REF` and recompiles only the extension files that changed. The cache is dropped if it goes unused for about a week, and the next build after that is slow again. Changing `XMLA_BASE_REF`, `DUCKDB_TAG` or anything above them in the Dockerfile also forces the slow step.
+
+For changes to the protocol code (`src/xmla/`), no image is needed to check them: the fork's unit tests compile without DuckDB in under a minute. From the fork's root:
+
+```bash
+g++ -O2 -std=c++17 -w -Isrc/include -Itest/cpp test/cpp/*.cpp $(ls src/xmla/*.cpp | grep -v gss_context) -o /tmp/xmla_test && /tmp/xmla_test
+```
 
 ## If it proves out
 

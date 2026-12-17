@@ -1,8 +1,8 @@
 name: ssas-test patched image
 
 # Builds the xmla extension from our fork, puts it into the :report image, and publishes
-# ghcr.io/<owner>/wh2-ssas-test:patched. This compiles DuckDB's core, so allow 20 minutes
-# or more. The other tags are not touched.
+# ghcr.io/<owner>/wh2-ssas-test:patched. The first build compiles DuckDB's core (20 minutes
+# or more); later ones reuse it from the cache. The other tags are not touched.
 on:
   workflow_dispatch:
   push:
