@@ -110,7 +110,21 @@ Same day:
 - `chunk_parallel := 3` over the same three periods returned the same rows in 20.6 seconds, including the password prompt and container start. Three logins in one process worked.
 - A single period with `timeout_after := 5` failed after 5 seconds with `chunk <value> was stopped at the time limit after 5 s`, as designed.
 
-Not yet checked: on the server, that a query stopped this way really ends; a sequential timing of the same three periods for a like-for-like comparison; and more than three workers.
+
+A 24-period backfill, same day: the 30-column MDX query with the placeholder, periods discovered between two bounds, `chunk_parallel := 4`, `timeout_after := 299`.
+
+| Measure | Result |
+|---|---|
+| Periods returned | 24 of 24 |
+| Rows | about 320,000 |
+| Total time | 1 min 50 s, including the password prompt and container start |
+| Peak CPU of the container | 153% of one core |
+| Peak memory of the container | 850 MiB |
+| Result as Parquet | 17 MB |
+
+No chunk hit the limit and no login failed. One period alone takes about 13 seconds, so run one after another the same job would be around five minutes; that comparison is an estimate, not a measurement. The memory peak is mostly the four responses being decrypted and parsed at once, each about 100 MB of XML, on top of the rows already collected.
+
+Not yet checked: on the server, that a query stopped at the limit really ends; the load this puts on the server; and more than four workers.
 
 ## Capturing what the server sends
 
