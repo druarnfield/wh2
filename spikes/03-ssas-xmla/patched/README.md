@@ -128,7 +128,7 @@ Not yet checked: on the server, that a query stopped at the limit really ends; t
 
 ### Built for a wrapping tool
 
-The twelfth commit reshapes chunked runs for a caller that is a program. None of it has been run against the server yet.
+The twelfth commit reshapes chunked runs for a caller that is a program.
 
 - Rows are handed to DuckDB as each chunk finishes, so memory follows the chunks in flight and not the whole run. Rows are no longer in value order.
 - `run_id` names a run; `xmla_run_log(run_id)` returns one row per chunk (values, status, seconds, rows, error) and can be read from a second connection while the run is going.
@@ -137,6 +137,22 @@ The twelfth commit reshapes chunked runs for a caller that is a program. None of
 - A failure or a cancelled statement stops the other workers within about a second.
 
 191 unit tests pass, also under the thread sanitizer. The interface a tool should code against is in `../TOOL-INTERFACE.md`.
+
+The same 24-period backfill on this build, 2026-12-17, with `run_id` set and the log read afterwards in the same process:
+
+| Measure | Collect-all build | Streaming build |
+|---|---|---|
+| Periods returned | 24 of 24 | 24 of 24 |
+| Rows | about 320,000 | 320,202 |
+| Total time, including the password prompt | 1 min 50 s | 2 min 1 s |
+| Peak CPU of the container | 153% | 170% |
+| Peak memory of the container | 850 MiB | 688 MiB |
+
+`xmla_run_log` returned 24 rows, all `done`, each with its own time (10 to 19 seconds) and row count (about 7,500 to 17,200), and the row counts add up to the total. So streaming, `run_id` and the log work over a real connection.
+
+Memory fell by about a fifth, not by the multiple hoped for. What is left is mostly the four responses in flight, each held as XML while it is unsealed and parsed; the rows already delivered were the smaller part. The two total times include typing a password, so the 11 second difference is not evidence that streaming is slower.
+
+Still not run: `chunk_on_error := 'skip'`, cancel by session id, and reading the log from a second connection during a run.
 
 ## Capturing what the server sends
 

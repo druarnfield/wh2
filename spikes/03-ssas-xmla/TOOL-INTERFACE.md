@@ -106,8 +106,9 @@ One Tabular database, one 30-column query, 2026-12-17.
 | `timeout_after` stopping a query | Works |
 | Splitting a chunk stopped at the limit | Works |
 | `chunk_parallel` 3 and 4, a 24-period run | Works (earlier build, which collected all rows before returning) |
-| Streaming of rows as chunks finish | Not yet run |
-| `xmla_run_log`, `run_id`, `chunk_on_error := 'skip'` | Not yet run |
+| Streaming of rows as chunks finish | Works: 24 periods, 320,202 rows, peak memory 688 MiB against 850 MiB before |
+| `run_id` and `xmla_run_log`, read after the run | Works: 24 rows, all `done`, row counts add up |
+| `chunk_on_error := 'skip'` | Not yet run |
 | Cancel by session id | Not yet run; whether the account is allowed to is unknown |
 | Reading the log from a second connection during a run | Not yet run |
 | Whether a stopped query really ends on the server | Never verified |
