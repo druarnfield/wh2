@@ -104,6 +104,8 @@ The eleventh commit adds three things, none yet run against the server:
 
 179 unit tests pass, also under the thread sanitizer. The real socket deadline and several real logins at once are not covered by those tests.
 
+Against the server, 2026-12-17: three periods asked for as one chunk with `timeout_after := 20` came back complete in 82 seconds, including typing the password. One period takes about 13 seconds, so the three-period query was stopped at the limit and its halves run, which is the splitting working over a real connection. Not yet run: a single value hitting the limit, `chunk_parallel`, and a check on the server that a stopped query really ends.
+
 ## Capturing what the server sends
 
 This records the envelope, any schema block, and the first row's tag names and attributes. It holds column and measure names but no values.
