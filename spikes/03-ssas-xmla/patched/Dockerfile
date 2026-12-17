@@ -30,8 +30,8 @@ RUN OVERRIDE_GIT_DESCRIBE="$DUCKDB_TAG" cmake \
 # Layer 2, fast: move to the commit wanted and build again. Only the extension files that
 # differ from the base commit are recompiled. Give a full commit id, not a branch name:
 # Docker reuses this layer whenever the text of XMLA_REF is unchanged.
-# Branch claude/linear-receive-parse: upstream c6112da plus one commit.
-ARG XMLA_REF=3157422d6448085733849b2843ca54b145b9a9e3
+# Branch claude/limits-and-shape: upstream c6112da plus two commits.
+ARG XMLA_REF=2d06379b39f88ca6bc332b510b775acc31de2f6c
 RUN git fetch -q origin "$XMLA_REF" \
  && git checkout -q "$XMLA_REF" \
  && git log --oneline -1 \

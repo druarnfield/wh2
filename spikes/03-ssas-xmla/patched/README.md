@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/linear-receive-parse` of the fork, one commit on top of upstream `c6112da`:
+Branch `claude/limits-and-shape` of the fork, two commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -34,13 +34,33 @@ Measured on the dev machine, with the two functions compiled on their own and gi
 
 Before the fix, doubling the message size from 20 MB to 40 MB took the receive step from 1.9 s to 11.9 s.
 
-The extension's unit tests pass with the fix: the 140 it had, plus two added for these changes.
+
+The second commit:
+
+- **Response size.** The fixed 64 MiB ceiling on one response is now `max_response_mb`, default 1024. Pass it in the connection string, for example `'secret=ssas max_response_mb=4096'`.
+- **Timeout.** The default wait for the server to send anything goes from 30 to 600 seconds, since for an OLAP query that wait is the time the server spends computing. Opening the connection is still bounded at 30 seconds, so a wrong port is reported quickly. `timeout=` overrides it.
+- **Response shape.** With `XMLA_DEBUG_SHAPE` set to a file path, the extension appends what each response looks like: everything before the first row, then that row's tags with the values removed. See below.
+
+The extension's unit tests pass: the 140 it had, plus five added for these changes. The size and timeout options in the DuckDB-facing code were compile-checked only.
+
+## Capturing what the server sends
+
+This records the envelope, any schema block, and the first row's tag names and attributes. It holds column and measure names but no values.
+
+```bash
+docker run --rm --env-file ssas.env -it --user "$(id -u):$(id -g)" \
+  -e XMLA_DEBUG_SHAPE=/out/shape.xml -e SSAS_SHOW_ROWS=0 \
+  -v "$PWD/queries:/queries:ro" -v "$PWD/out:/out" \
+  ghcr.io/druarnfield/wh2-ssas-test:patched run /queries
+```
+
+The file is appended to, one block per query, so delete `out/shape.xml` before a fresh capture. It is what decides how column types and names can be built into the extension: whether the server sends a schema block that lists each column with a type, and whether each cell carries its own type.
 
 ## Not yet known
 
 - **Whether it fixes the real query.** The rebuilt extension has not been run against an SSAS server. The measurements above use made-up input, and the size and record layout of the real response are not known.
-- **The 64 MiB limit still applies.** A single `xmla_execute` result larger than that fails with "buffered N bytes without a complete DIME message". The slow query may not be far below it.
-- **The default timeout is 30 seconds per network read.** A query that takes longer than that to send its first byte fails. `ssas-test` does not yet expose the extension's `timeout` option.
+- **Memory use is still several times the response size.** `xmla_execute` holds the whole response while it is unsealed and parsed, so raising `max_response_mb` raises memory use with it.
+- `ssas-test` passes the connection as `secret=ssas`, so `timeout` and `max_response_mb` can only be changed through the `sql` and `shell` commands for now.
 - The fix has not been offered to the extension's authors.
 
 ## Use
