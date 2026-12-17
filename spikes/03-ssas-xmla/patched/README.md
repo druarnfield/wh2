@@ -152,7 +152,13 @@ The same 24-period backfill on this build, 2026-12-17, with `run_id` set and the
 
 Memory fell by about a fifth, not by the multiple hoped for. What is left is mostly the four responses in flight, each held as XML while it is unsealed and parsed; the rows already delivered were the smaller part. The two total times include typing a password, so the 11 second difference is not evidence that streaming is slower.
 
-Still not run: `chunk_on_error := 'skip'`, cancel by session id, and reading the log from a second connection during a run.
+Skip and cancel, same day: two values in one run with `timeout_after := 5` and `chunk_on_error := 'skip'`, one a period with no data and one a real period that needs about 13 seconds.
+
+- The statement succeeded with 0 rows. Skip works.
+- The log showed the empty period as `done` in 0.09 seconds with 0 rows, and the real one as `failed` after 5.09 seconds with the time-limit message.
+- The cancel was **refused**: the server said the account does not have permission to perform a cancel operation. So for an ordinary account, closing the connection is the only way this stops a query. Whether the server then ends the query promptly is still not verified.
+
+Still not run: reading the log from a second connection during a run.
 
 ## Capturing what the server sends
 

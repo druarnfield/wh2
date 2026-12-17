@@ -142,7 +142,7 @@ Not checked:
 
 ## Still open
 
-- **The interface for a wrapping tool is in `TOOL-INTERFACE.md`.** Streaming and the run log have been run against the server (24 periods, peak memory 688 MiB against 850 MiB before). Skip-on-error and cancel-by-id are built and unit-tested but not yet run there; that file lists what has and has not been.
+- **The interface for a wrapping tool is in `TOOL-INTERFACE.md`.** Streaming and the run log have been run against the server (24 periods, peak memory 688 MiB against 850 MiB before). Skip-on-error works there too. Cancel-by-id is refused by the server for an ordinary account, so closing the connection is the only stop; that file lists what has and has not been run.
 - **Errors inside a response were being read as empty results.** Fixed in the fork (tenth commit). Any earlier "zero rows" result from the upstream extension or an older image could have been a hidden server error.
 - **Chunked queries work against the server** for MDX with the `{{chunk}}` placeholder (explicit values and discovered values between bounds) and for DAX with the automatic wrapper. The MDX automatic wrapper fails on a large cross join. `timeout_after`, splitting a chunk stopped at that limit, and `chunk_parallel` (three workers) all worked against the server. Unchecked: that a stopped query really ends on the server, and a dropped connection. Details in `patched/README.md`. See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
 - **Memory.** `xmla_execute` holds the whole response several times over while it is unsealed and parsed. Fine at 100 MB; unknown at several GB.

@@ -108,7 +108,7 @@ One Tabular database, one 30-column query, 2026-12-17.
 | `chunk_parallel` 3 and 4, a 24-period run | Works (earlier build, which collected all rows before returning) |
 | Streaming of rows as chunks finish | Works: 24 periods, 320,202 rows, peak memory 688 MiB against 850 MiB before |
 | `run_id` and `xmla_run_log`, read after the run | Works: 24 rows, all `done`, row counts add up |
-| `chunk_on_error := 'skip'` | Not yet run |
-| Cancel by session id | Not yet run; whether the account is allowed to is unknown |
+| `chunk_on_error := 'skip'` | Works: failed chunk logged, statement succeeded |
+| Cancel by session id | Refused by the server: an ordinary account has no permission to cancel. Expect `refused: ...` in the `cancel` column; closing the connection is what stops the query |
 | Reading the log from a second connection during a run | Not yet run |
 | Whether a stopped query really ends on the server | Never verified |
