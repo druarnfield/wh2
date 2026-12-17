@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/types-and-names` of the fork, four commits on top of upstream `c6112da`. The first:
+Branch `claude/chunked-execute` of the fork, nine commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -74,6 +74,12 @@ Both are the default from the fourth commit, so `run` saves typed, short-named C
 The parser side has unit tests (152 pass, seven of them new).
 
 Run against the real server on 2026-12-17 with both options asked for explicitly (third commit), the 30-column MDX result came back as 12 `VARCHAR` attribute columns and 18 `DOUBLE` measure columns, all 30 with short names and no collisions. The values were not compared with the untyped CSV, and `xmla_discover` and a DAX query were not tried with the options. The fourth commit, which makes them the default, has not been run against the server; that includes `check`, `discover` and `report`, which now get typed `xmla_discover` results.
+
+## Chunked queries
+
+The fifth to ninth commits (branch `claude/chunked-execute`). `xmla_execute` can split one statement into several server queries on the values of a column, to stay under a server's query time limit. Arguments: `chunk_column`, `chunk_values`, `chunk_from`, `chunk_to`, `chunk_size`. Design and plan: `docs/plans/2026-12-17-ssas-chunked-queries-design.md` and `-plan.md`. Reference: `website/docs/reference/functions.md` in the fork.
+
+The statement building and the chunk loop have unit tests (170 pass, 18 of them new). The DuckDB side was compile-checked only. Not yet run against the server.
 
 ## Capturing what the server sends
 

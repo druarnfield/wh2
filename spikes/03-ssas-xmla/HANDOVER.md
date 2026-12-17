@@ -22,7 +22,7 @@ All figures are single runs on one server and one database (Tabular, compatibili
 | Repository | Branch | What is there |
 |---|---|---|
 | `druarnfield/wh2` | `claude/vibrant-tesla-2it43d` | The container images, their workflows, and the write-ups. Not merged; no pull request opened. |
-| `druarnfield/xmla-extension` | `claude/types-and-names` | Our fork of `hugr-lab/xmla-extention` (note the upstream spelling). Four commits on top of upstream `c6112da`. `main` is untouched upstream. Nothing has been offered upstream. |
+| `druarnfield/xmla-extension` | `claude/chunked-execute` | Our fork of `hugr-lab/xmla-extention` (note the upstream spelling). Nine commits on top of upstream `c6112da`; the first four are listed below, the next five add chunked queries. `main` is untouched upstream. Nothing has been offered upstream. |
 
 Fork commits, oldest first. Each is also the tip of its own branch, stacked in this order:
 
@@ -142,6 +142,7 @@ Not checked:
 
 ## Still open
 
+- **Chunked queries are built but untested against the server.** See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
 - **Memory.** `xmla_execute` holds the whole response several times over while it is unsealed and parsed. Fine at 100 MB; unknown at several GB.
 - **A larger result.** Only one size has been timed.
 - **Kerberos**, **a Multidimensional database**, and **`ATTACH ... (TYPE xmla)`** are untested. Tables reached through `ATTACH` are still all text.
