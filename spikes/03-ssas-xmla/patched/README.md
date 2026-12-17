@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/limits-and-shape` of the fork, two commits on top of upstream `c6112da`. The first:
+Branch `claude/types-and-names` of the fork, three commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -41,7 +41,44 @@ The second commit:
 - **Timeout.** The default wait for the server to send anything goes from 30 to 600 seconds, since for an OLAP query that wait is the time the server spends computing. Opening the connection is still bounded at 30 seconds, so a wrong port is reported quickly. `timeout=` overrides it.
 - **Response shape.** With `XMLA_DEBUG_SHAPE` set to a file path, the extension appends what each response looks like: everything before the first row, then that row's tags with the values removed. See below.
 
-The extension's unit tests pass: the 140 it had, plus five added for these changes. The size and timeout options in the DuckDB-facing code were compile-checked only.
+The extension's unit tests passed at that commit: the 140 it had, plus five added for these changes. The size and timeout options in the DuckDB-facing code were compile-checked only.
+
+## Result against the real server
+
+Same MDX query, same server, 2026-12-17: 12,864 rows by 30 columns.
+
+| Client | Time |
+|---|---|
+| `:report` image (upstream extension) | 74.5 s and 100.7 s on two runs |
+| `:patched` image, first two commits | 13.7 s (0.9 s user CPU, 0.5 s system) |
+| Windows MDX client | 11 s |
+
+Whether the `:patched` CSV is identical to the `:report` one was not compared.
+
+## Column types and names
+
+The third commit. The capture described below showed what the server sends ahead of the rows: a schema block listing every column in order, each with a type, except MDX measure columns, which have no type there and instead mark each value (`xsi:type="xsd:double"`). MDX attribute columns and all three columns of the DAX sample are declared as strings.
+
+The extension now reads that:
+
+- **Column order** follows the server's schema, and a column with no values in any row is still present. Before, columns appeared in the order a value was first seen, so a column that was empty in the early rows moved to the end.
+- **`types := 'server'`** on `xmla_execute` and `xmla_discover` gives each column the type the server reported, converted by DuckDB's own cast, so E notation is handled. A column the server calls a string stays text, including code columns with leading zeros. Without the parameter everything is still `VARCHAR`.
+- **`names := 'short'`** turns `[Dim].[Hierarchy].[Level].[MEMBER_CAPTION]` into `Level`, `[Measures].[Name]` into `Name` and `Table[Column]` into `Column`. Names that would collide are prefixed (`Dim_Level`), then numbered.
+
+Both are off unless asked for. `ssas-test run` cannot pass them, so use `sql`:
+
+```bash
+docker run --rm --env-file ssas.env -it --user "$(id -u):$(id -g)" \
+  -v "$PWD/queries:/queries:ro" -v "$PWD/out:/out" \
+  ghcr.io/druarnfield/wh2-ssas-test:patched sql "
+    SET VARIABLE q = (SELECT trim(content, E' \n\r\t;') FROM read_text('/queries/example.mdx'));
+    CREATE TABLE r AS FROM xmla_execute('secret=ssas', getvariable('q'),
+        catalog := getenv('SSAS_CATALOG'), types := 'server', names := 'short');
+    DESCRIBE r;
+    COPY r TO '/out/example_typed.csv' (HEADER);"
+```
+
+The parser side has unit tests (152 pass, seven of them new). The DuckDB side, which does the conversion and renaming, was compile-checked only and has not been run.
 
 ## Capturing what the server sends
 
@@ -58,7 +95,8 @@ The file is appended to, one block per query, so delete `out/shape.xml` before a
 
 ## Not yet known
 
-- **Whether it fixes the real query.** The rebuilt extension has not been run against an SSAS server. The measurements above use made-up input, and the size and record layout of the real response are not known.
+- **Whether `types` and `names` work against the server.** Not run yet.
+- **Whether attribute columns that hold numbers or dates can be typed.** The server declares them as strings in an MDX result, so `types := 'server'` leaves them as text. Those still need a cast in SQL.
 - **Memory use is still several times the response size.** `xmla_execute` holds the whole response while it is unsealed and parsed, so raising `max_response_mb` raises memory use with it.
 - `ssas-test` passes the connection as `secret=ssas`, so `timeout` and `max_response_mb` can only be changed through the `sql` and `shell` commands for now.
 - The fix has not been offered to the extension's authors.

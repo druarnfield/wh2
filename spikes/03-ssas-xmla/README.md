@@ -52,7 +52,7 @@ Timings include connecting and logging in. Each is a single run.
 
 - Exact server version. The first `report` run asked `DISCOVER_PROPERTIES` for a column that does not exist; that is fixed, but not re-run.
 - Whether the numbers match the same queries run in SSMS.
-- Where the 74.5 s went, and how a larger result behaves.
+- How a larger result behaves. The 74.5 s was traced to the extension, not the server: a Windows MDX client ran the same query in 11 s, and the `:patched` image (see `patched/`) ran it in 13.7 s.
 - Kerberos, and `ATTACH ... (TYPE xmla)`.
 - A Multidimensional database. Only a Tabular one was tested, with both DAX and MDX.
 
@@ -70,4 +70,4 @@ The source's DuckDB submodule pins a commit that is not the v2.0.1 release, so t
 
 **works with caveats**
 
-DuckDB on Linux can log in to SSAS with NTLM and run both DAX and MDX, with no Windows machine or gateway in between. The result needs typing and renaming afterwards, which is mechanical. The open risk is speed on wide MDX results.
+DuckDB on Linux can log in to SSAS with NTLM and run both DAX and MDX, with no Windows machine or gateway in between. The result needs typing and renaming, which the fork of the extension now offers as options (not yet run against the server). Speed on the wide MDX result is within about 25% of a Windows client once the fork's fix is in.
