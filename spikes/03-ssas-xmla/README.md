@@ -70,4 +70,4 @@ The source's DuckDB submodule pins a commit that is not the v2.0.1 release, so t
 
 **works with caveats**
 
-DuckDB on Linux can log in to SSAS with NTLM and run both DAX and MDX, with no Windows machine or gateway in between. The result needs typing and renaming, which the fork of the extension now offers as options (not yet run against the server). Speed on the wide MDX result is within about 25% of a Windows client once the fork's fix is in.
+DuckDB on Linux can log in to SSAS with NTLM and run both DAX and MDX, with no Windows machine or gateway in between. The result needs typing and renaming, which the fork of the extension now does as options (measures come back as `DOUBLE` with short names; attribute columns stay text because the server declares them as strings). Speed on the wide MDX result is within about 25% of a Windows client once the fork's fix is in.

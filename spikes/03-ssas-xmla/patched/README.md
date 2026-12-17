@@ -78,7 +78,9 @@ docker run --rm --env-file ssas.env -it --user "$(id -u):$(id -g)" \
     COPY r TO '/out/example_typed.csv' (HEADER);"
 ```
 
-The parser side has unit tests (152 pass, seven of them new). The DuckDB side, which does the conversion and renaming, was compile-checked only and has not been run.
+The parser side has unit tests (152 pass, seven of them new).
+
+Run against the real server on 2026-12-17 with both options on, the 30-column MDX result came back as 12 `VARCHAR` attribute columns and 18 `DOUBLE` measure columns, all 30 with short names and no collisions. The values were not compared with the untyped CSV, and `xmla_discover` and a DAX query were not tried with the options.
 
 ## Capturing what the server sends
 
@@ -95,7 +97,7 @@ The file is appended to, one block per query, so delete `out/shape.xml` before a
 
 ## Not yet known
 
-- **Whether `types` and `names` work against the server.** Not run yet.
+- **Whether the typed values equal the untyped ones.** The column types and names came out right; the values were not compared.
 - **Whether attribute columns that hold numbers or dates can be typed.** The server declares them as strings in an MDX result, so `types := 'server'` leaves them as text. Those still need a cast in SQL.
 - **Memory use is still several times the response size.** `xmla_execute` holds the whole response while it is unsealed and parsed, so raising `max_response_mb` raises memory use with it.
 - `ssas-test` passes the connection as `secret=ssas`, so `timeout` and `max_response_mb` can only be changed through the `sql` and `shell` commands for now.
