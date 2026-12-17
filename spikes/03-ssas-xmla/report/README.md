@@ -49,7 +49,7 @@ The suggestion is drawn from the rows the query returned. A column that is all d
 
 - The server section depends on what the extension passes through for `DISCOVER_PROPERTIES` and `DBSCHEMA_CATALOGS`. If either is refused, the report says so and carries on.
 - The whole result of each query is held on the container's disk while it is profiled, and deleted when the command ends.
-- The report logic was tested against made-up results, not a live SSAS server.
+- The server version lookup was corrected after its first live run and has not been re-run against a server.
 
 ## Building it yourself
 

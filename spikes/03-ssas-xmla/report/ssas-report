@@ -282,9 +282,9 @@ main() {
     echo
   } >"$REPORT"
   echo "report: asking the server what it is" >&2
-  section_sql "SELECT PropertyName AS property, PropertyValue AS value FROM xmla_discover('secret=ssas', 'DISCOVER_PROPERTIES') WHERE PropertyName IN ('DBMSVersion', 'ProviderVersion', 'ProviderName', 'ServerMode');"
+  section_sql "SELECT COLUMNS(lambda c: c IN ('PropertyName', 'Value', 'PropertyValue')) FROM xmla_discover('secret=ssas', 'DISCOVER_PROPERTIES') WHERE PropertyName IN ('DBMSVersion', 'ProviderVersion', 'ProviderName', 'ServerMode');"
   {
-    echo "This database, from DBSCHEMA_CATALOGS. TYPE 0 is Multidimensional; 1 or 2 is Tabular:"
+    echo "This database, from DBSCHEMA_CATALOGS. TYPE 0 is Multidimensional and anything else is Tabular; a COMPATIBILITY_LEVEL of 1200 or more is also Tabular:"
     echo
   } >>"$REPORT"
   section_sql "SELECT COLUMNS(lambda c: c IN ('COMPATIBILITY_LEVEL', 'TYPE', 'VERSION')) FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS') WHERE CATALOG_NAME = '$(sq "$SSAS_CATALOG")';"

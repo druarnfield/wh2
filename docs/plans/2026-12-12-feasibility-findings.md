@@ -14,13 +14,13 @@ Each spike's detail is in its own `spikes/NN-*/README.md`. Some one-off measurem
 | 1 | Read SQL Server -> DuckDB | works | 625,000 rows/sec; filters and aggregates pushed down | Mirroring a warehouse locally is practical. |
 | 2 | Read Oracle | works with caveats | 682,000 rows/sec; filters and aggregates pushed down; no Oracle client | Oracle sources need no client install. A year-1 date shifted by two days, and unconstrained NUMBER needs a setting before attach. |
 | 2 | Oracle -> SQL Server | works with caveats | 102,000 rows/sec in one statement; 345,000 in two steps | Land in DuckDB first, then write. This replaces a linked-server copy. |
-| 3 | SSAS via xmla | pending | Not published anywhere; built from source and loads into v2.0.1 unsigned | Untested against a server. Runbook at `spikes/03-ssas-xmla/RUNBOOK.md`. If it works, the tool must ship or build this extension itself. |
+| 3 | SSAS via xmla | works with caveats | NTLM login, DAX and MDX all work from Linux against a real Tabular server (tested 2026-12-17). 12,864 rows by 30 columns of MDX took 74.5 s | SSAS can be a source with no Windows gateway. Every column arrives as text and MDX names are long, so the tool must type and rename results. The tool must ship or build this extension itself. |
 | 4 | Malloy semantic layer over the mirror | works with caveats | Matches hand-written SQL; about 5 s start-up per session | Joins and measures can be declared once. The extension is an early prototype. |
 | 5 | T-SQL in (queries) | works with caveats | 5 of 10 same as SQL Server; 1 silently different | Not a drop-in. Needs shims and a tested allow-list of constructs. |
 | 5 | T-SQL in (dbt-duckdb) | works with caveats | Both approaches run; unmodified T-SQL model files work with the session dialect | Local dbt dev is mechanically possible. Coverage is the limit, not dbt. |
 | 5 | T-SQL out (metric pushed to SQL Server) | works with caveats | 2 mechanical edits, then results match; 3.6 s against 8.1 s for the round trip, before Malloy start-up and the write-back | A metric defined in Malloy can run inside SQL Server with no data movement, if the tool post-processes the SQL. |
 
-Nothing tested came back as "doesn't work".
+Nothing tested came back as "doesn't work". The SSAS row was added on 2026-12-17 after a test at work; everything else is from 2026-12-12.
 
 ## Version constraints
 
@@ -31,7 +31,7 @@ Nothing tested came back as "doesn't work".
 
 ## What the tool can be
 
-**Linked-server replacement.** This is the strongest result. DuckDB reads Oracle and SQL Server at 600,000 to 700,000 rows per second with filters pushed down, and writes to SQL Server at over a million rows per second when it creates the table itself, with every tested type surviving the round trip. Writing into a pre-built table, which is what a tool that manages target DDL would do, measured about 300,000 rows per second: still faster than the `bcp` reference end to end, but not the headline figure. Whether the Go tool can do without its own bulk loader depends on closing that gap (first open question below). It also needs to handle out-of-range dates and stage through DuckDB instead of streaming source-to-target. Excel ingestion was out of scope and is still untested, and SSAS is pending.
+**Linked-server replacement.** This is the strongest result. DuckDB reads Oracle and SQL Server at 600,000 to 700,000 rows per second with filters pushed down, and writes to SQL Server at over a million rows per second when it creates the table itself, with every tested type surviving the round trip. Writing into a pre-built table, which is what a tool that manages target DDL would do, measured about 300,000 rows per second: still faster than the `bcp` reference end to end, but not the headline figure. Whether the Go tool can do without its own bulk loader depends on closing that gap (first open question below). It also needs to handle out-of-range dates and stage through DuckDB instead of streaming source-to-target. Excel ingestion was out of scope and is still untested. SSAS works as a source but returns untyped text (spike 3).
 
 **Semantic layer.** The round trip works: mirror the star schema out, define joins and measures once in Malloy, compute any grain, write marts back. Results match hand-written SQL to the row. The more interesting result is that the round trip may be avoidable: Malloy's generated SQL translates to T-SQL and runs in SQL Server with the same answer, after two edits a tool can make automatically. That would make the tool a metric compiler for SQL Server, with DuckDB needed only to do the compiling. This was shown for one metric with two joins; distinct counts, more complex measures, and Malloy's nested queries were not tried in T-SQL.
 
@@ -39,7 +39,7 @@ Nothing tested came back as "doesn't work".
 
 ## Open questions
 
-- **SSAS (spike 3).** Run the runbook at work. The main risks are NTLM setup on Linux and whether the firewall allows TCP 2383.
+- **SSAS speed (spike 3).** One MDX query returned about 170 rows per second. Time the same query in SSMS to see whether the server or the extension is slow. Kerberos, a Multidimensional database, and a check of the numbers against SSMS are also still to do. Details in `spikes/03-ssas-xmla/README.md`.
 - **Why loading an existing SQL Server table is slow.** Routes C and D ran at single-writer speed. Check whether `mssql_copy_tablock` or the parallel-writer setting applies to INSERT and COPY, since that decides whether sized, indexed target tables can be loaded fast.
 - **Why one-statement Oracle -> SQL Server is slow.** Same likely cause; confirm.
 - **T-SQL in on a real model.** Run polyglot over a sample of the actual dbt project's compiled SQL to measure real coverage. Ten hand-picked queries are not a coverage number.
@@ -49,4 +49,4 @@ Nothing tested came back as "doesn't work".
 
 ## Recommended next step
 
-Build the linked-server replacement first: a Go binary embedding DuckDB v2.0.1 that copies a table from Oracle or SQL Server to SQL Server, staging through DuckDB, with target DDL generated from a small pipeline file. It rests on the two strongest results, it replaces the thing that hurts most day to day, and it forces the decisions every later feature needs (how extensions are pinned and shipped, how connections and secrets are configured). In parallel, run the SSAS runbook at work and test polyglot against real model SQL, since those two results decide how much of the rest is worth building.
+Build the linked-server replacement first: a Go binary embedding DuckDB v2.0.1 that copies a table from Oracle or SQL Server to SQL Server, staging through DuckDB, with target DDL generated from a small pipeline file. It rests on the two strongest results, it replaces the thing that hurts most day to day, and it forces the decisions every later feature needs (how extensions are pinned and shipped, how connections and secrets are configured). In parallel, test polyglot against real model SQL, since that result decides how much of the dbt work is worth building. The SSAS test has now been run and passed with caveats.
