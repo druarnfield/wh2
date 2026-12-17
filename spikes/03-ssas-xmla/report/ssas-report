@@ -51,6 +51,17 @@ ddb() { duckdb -no-agent -unsigned -init <(init_sql) "$@"; }
 
 catalog_arg() { [ -n "${SSAS_CATALOG:-}" ] && printf ", catalog := '%s'" "$(sq "$SSAS_CATALOG")" || true; }
 
+# The fork of the extension types and renames columns by default. This report
+# profiles the result as the server sent it, so ask for that where the loaded
+# extension has the options; the upstream one does not and would reject them.
+RAW_ARG=""
+detect_raw_arg() {
+  local n
+  n="$(duckdb -no-agent -unsigned -list -noheader -c "LOAD '$EXT'; SELECT count(*) FROM duckdb_functions() WHERE function_name = 'xmla_execute' AND list_contains(parameters, 'types');" 2>/dev/null | tail -n 1)"
+  case "$n" in ''|*[!0-9]*) n=0;; esac
+  [ "$n" -ge 1 ] && RAW_ARG=", types := 'text', names := 'full'" || true
+}
+
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
 
@@ -195,7 +206,7 @@ report_query() {
   start="$(now)"
   if ! ddb "$db" -bail \
       -c "SET VARIABLE stmt = (SELECT trim(content, E' \n\r\t;') FROM read_text('$(sq "$f")'));" \
-      -c "CREATE TABLE result AS SELECT * FROM xmla_execute('secret=ssas', getvariable('stmt')$(catalog_arg));" \
+      -c "CREATE TABLE result AS SELECT * FROM xmla_execute('secret=ssas', getvariable('stmt')$(catalog_arg)$RAW_ARG);" \
       >"$WORK/o" 2>"$WORK/e"; then
     secs="$(elapsed "$start")"
     {
@@ -246,6 +257,7 @@ main() {
   [ "$#" -ge 1 ] || set -- /queries
   [ -n "${SSAS_CATALOG:-}" ] || die "SSAS_CATALOG is required for report"
   require_connection
+  detect_raw_arg
 
   local files=() a f failed=0 ran=0
   for a in "$@"; do
@@ -282,12 +294,12 @@ main() {
     echo
   } >"$REPORT"
   echo "report: asking the server what it is" >&2
-  section_sql "SELECT COLUMNS(lambda c: c IN ('PropertyName', 'Value', 'PropertyValue')) FROM xmla_discover('secret=ssas', 'DISCOVER_PROPERTIES') WHERE PropertyName IN ('DBMSVersion', 'ProviderVersion', 'ProviderName', 'ServerMode');"
+  section_sql "SELECT COLUMNS(lambda c: c IN ('PropertyName', 'Value', 'PropertyValue')) FROM xmla_discover('secret=ssas', 'DISCOVER_PROPERTIES'$RAW_ARG) WHERE PropertyName IN ('DBMSVersion', 'ProviderVersion', 'ProviderName', 'ServerMode');"
   {
     echo "This database, from DBSCHEMA_CATALOGS. TYPE 0 is Multidimensional and anything else is Tabular; a COMPATIBILITY_LEVEL of 1200 or more is also Tabular:"
     echo
   } >>"$REPORT"
-  section_sql "SELECT COLUMNS(lambda c: c IN ('COMPATIBILITY_LEVEL', 'TYPE', 'VERSION')) FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS') WHERE CATALOG_NAME = '$(sq "$SSAS_CATALOG")';"
+  section_sql "SELECT COLUMNS(lambda c: c IN ('COMPATIBILITY_LEVEL', 'TYPE', 'VERSION')) FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS'$RAW_ARG) WHERE CATALOG_NAME = '$(sq "$SSAS_CATALOG")';"
   {
     echo "What is visible to this login:"
     echo
