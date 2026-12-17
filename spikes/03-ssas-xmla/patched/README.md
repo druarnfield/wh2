@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/chunked-execute` of the fork, nine commits on top of upstream `c6112da`. The first:
+Branch `claude/chunked-execute` of the fork, ten commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -79,7 +79,15 @@ Run against the real server on 2026-12-17 with both options asked for explicitly
 
 The fifth to ninth commits (branch `claude/chunked-execute`). `xmla_execute` can split one statement into several server queries on the values of a column, to stay under a server's query time limit. Arguments: `chunk_column`, `chunk_values`, `chunk_from`, `chunk_to`, `chunk_size`. Design and plan: `docs/plans/2026-12-17-ssas-chunked-queries-design.md` and `-plan.md`. Reference: `website/docs/reference/functions.md` in the fork.
 
-The statement building and the chunk loop have unit tests (170 pass, 18 of them new). The DuckDB side was compile-checked only. Not yet run against the server.
+The statement building and the chunk loop have unit tests. The DuckDB side was compile-checked only.
+
+First run against the server, 2026-12-17, MDX route only:
+
+- A small query under the subselect wrapper returned its row.
+- The 30-column test query returned nothing, chunked or with the same subselect written by hand. The capture showed why: the server had answered with an error inside a normal response ("cannot operate on a set with more than 4,294,967,296 tuples"). The same query with the member written on the axis runs. So the MDX wrapper cannot be relied on for a large cross join; the `{{chunk}}` placeholder is the route for those.
+- That exposed a bug in the extension, upstream included: an error sent inside a response, with no SOAP fault, was read as an empty result. The tenth commit fixes it, so such a query now fails with the server's message. 173 unit tests pass.
+
+Not yet run: the DAX wrapper, discovery, several chunks, and the placeholder.
 
 ## Capturing what the server sends
 
