@@ -55,6 +55,10 @@ Same MDX query, same server, 2026-12-17: 12,864 rows by 30 columns.
 
 Whether the `:patched` CSV is identical to the `:report` one was not compared.
 
+The same query rewritten in DAX (`SUMMARIZECOLUMNS` with the same group-by columns, filters and 18 measures) returned the same number of rows in about half the time on the `:patched` image. Values were not compared between the two. One thing to watch when translating: an MDX member range (`a:b`) includes whatever the model sorts between the two ends, which here was a third value, so the DAX filter has to list every value.
+
+With types and short names on by default, `check`, `discover`, `run` and `report` all ran against the server, and the typed result matched the raw one: same row count, and the same sum in every numeric column.
+
 ## Column types and names
 
 The third and fourth commits. The capture described below showed what the server sends ahead of the rows: a schema block listing every column in order, each with a type, except MDX measure columns, which have no type there and instead mark each value (`xsi:type="xsd:double"`). MDX attribute columns and all three columns of the DAX sample are declared as strings.
@@ -86,7 +90,6 @@ The file is appended to, one block per query, so delete `out/shape.xml` before a
 
 ## Not yet known
 
-- **Whether the typed values equal the untyped ones.** The column types and names came out right; the values were not compared.
 - **Whether attribute columns that hold numbers or dates can be typed.** The server declares them as strings in an MDX result, so `types := 'server'` leaves them as text. Those still need a cast in SQL.
 - **Memory use is still several times the response size.** `xmla_execute` holds the whole response while it is unsealed and parsed, so raising `max_response_mb` raises memory use with it.
 - `ssas-test` passes the connection as `secret=ssas`, so `timeout` and `max_response_mb` can only be changed through the `sql` and `shell` commands for now.
