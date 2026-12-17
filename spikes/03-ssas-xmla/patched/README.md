@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/types-and-names` of the fork, three commits on top of upstream `c6112da`. The first:
+Branch `claude/types-and-names` of the fork, four commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -57,30 +57,19 @@ Whether the `:patched` CSV is identical to the `:report` one was not compared.
 
 ## Column types and names
 
-The third commit. The capture described below showed what the server sends ahead of the rows: a schema block listing every column in order, each with a type, except MDX measure columns, which have no type there and instead mark each value (`xsi:type="xsd:double"`). MDX attribute columns and all three columns of the DAX sample are declared as strings.
+The third and fourth commits. The capture described below showed what the server sends ahead of the rows: a schema block listing every column in order, each with a type, except MDX measure columns, which have no type there and instead mark each value (`xsi:type="xsd:double"`). MDX attribute columns and all three columns of the DAX sample are declared as strings.
 
 The extension now reads that:
 
 - **Column order** follows the server's schema, and a column with no values in any row is still present. Before, columns appeared in the order a value was first seen, so a column that was empty in the early rows moved to the end.
-- **`types := 'server'`** on `xmla_execute` and `xmla_discover` gives each column the type the server reported, converted by DuckDB's own cast, so E notation is handled. A column the server calls a string stays text, including code columns with leading zeros. Without the parameter everything is still `VARCHAR`.
-- **`names := 'short'`** turns `[Dim].[Hierarchy].[Level].[MEMBER_CAPTION]` into `Level`, `[Measures].[Name]` into `Name` and `Table[Column]` into `Column`. Names that would collide are prefixed (`Dim_Level`), then numbered.
+- **Types.** Each column of an `xmla_execute` or `xmla_discover` result gets the type the server reported, converted by DuckDB's own cast, so E notation is handled. A column the server calls a string stays text, including code columns with leading zeros. `types := 'text'` returns everything as `VARCHAR`, as before.
+- **Names.** `[Dim].[Hierarchy].[Level].[MEMBER_CAPTION]` becomes `Level`, `[Measures].[Name]` becomes `Name` and `Table[Column]` becomes `Column`. Names that would collide are prefixed (`Dim_Level`), then numbered. `names := 'full'` keeps the server's names.
 
-Both are off unless asked for. `ssas-test run` cannot pass them, so use `sql`:
-
-```bash
-docker run --rm --env-file ssas.env -it --user "$(id -u):$(id -g)" \
-  -v "$PWD/queries:/queries:ro" -v "$PWD/out:/out" \
-  ghcr.io/druarnfield/wh2-ssas-test:patched sql "
-    SET VARIABLE q = (SELECT trim(content, E' \n\r\t;') FROM read_text('/queries/example.mdx'));
-    CREATE TABLE r AS FROM xmla_execute('secret=ssas', getvariable('q'),
-        catalog := getenv('SSAS_CATALOG'), types := 'server', names := 'short');
-    DESCRIBE r;
-    COPY r TO '/out/example_typed.csv' (HEADER);"
-```
+Both are the default from the fourth commit, so `run` saves typed, short-named CSVs with no extra arguments. The `report` command still profiles the raw result: it passes `types := 'text', names := 'full'` when the loaded extension accepts them.
 
 The parser side has unit tests (152 pass, seven of them new).
 
-Run against the real server on 2026-12-17 with both options on, the 30-column MDX result came back as 12 `VARCHAR` attribute columns and 18 `DOUBLE` measure columns, all 30 with short names and no collisions. The values were not compared with the untyped CSV, and `xmla_discover` and a DAX query were not tried with the options.
+Run against the real server on 2026-12-17 with both options asked for explicitly (third commit), the 30-column MDX result came back as 12 `VARCHAR` attribute columns and 18 `DOUBLE` measure columns, all 30 with short names and no collisions. The values were not compared with the untyped CSV, and `xmla_discover` and a DAX query were not tried with the options. The fourth commit, which makes them the default, has not been run against the server; that includes `check`, `discover` and `report`, which now get typed `xmla_discover` results.
 
 ## Capturing what the server sends
 
