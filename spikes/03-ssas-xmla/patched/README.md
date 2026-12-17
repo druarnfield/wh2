@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/chunked-execute` of the fork, ten commits on top of upstream `c6112da`. The first:
+Branch `claude/chunked-execute` of the fork, eleven commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -93,6 +93,16 @@ First run against the server, 2026-12-17, MDX route only:
 - MDX with the placeholder, values discovered between two bounds: three periods came back from one statement, one query per period on one login.
 
 Not yet run: DAX discovery, `chunk_size` above 1, a dropped connection, and a query that hits the server's time limit (so the text of that error is still unknown).
+
+### Time limit, splitting and parallel chunks
+
+The eleventh commit adds three things, none yet run against the server:
+
+- `timeout_after := 299` stops any one query after that many seconds by closing its connection. This is a limit on the whole query; the existing `timeout` only limits how long the server may stay silent.
+- A chunk of several values stopped at that limit is run again as two halves. A chunk of one value fails the statement: that query has to be made cheaper.
+- `chunk_parallel := N` runs N chunks at once, each on its own login, and returns rows in chunk order.
+
+179 unit tests pass, also under the thread sanitizer. The real socket deadline and several real logins at once are not covered by those tests.
 
 ## Capturing what the server sends
 

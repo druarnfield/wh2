@@ -155,3 +155,13 @@ On the real server, before relying on it:
 - **A long run is silent** until it finishes or fails, and a failure late in the run discards the earlier chunks.
 - **Memory grows with the whole result**, since all chunks are held before any row is returned.
 - **`EXPLAIN` and `DESCRIBE` run every chunk**, because execution is still at bind time.
+
+## Added after the first server tests (2026-12-17)
+
+Three things listed under "Not included" were built in the extension after all, because the tool does not exist yet and they were wanted now.
+
+- **`timeout_after`.** A limit in seconds on one whole query, from request to last byte, enforced by closing the connection so the server abandons the query. The server sends complaints for queries that reach its limit, so the client stops one second short. Applies with or without chunking.
+- **Splitting on timeout.** A chunk of several values stopped at `timeout_after` is run again as two halves on a new connection, recursively. A chunk of one value fails the statement, by the rule at the top of this document. Full automatic sizing (growing chunks toward a target time) was considered and left out: all chunks already share a login, so larger chunks save little, and each wrong guess costs a full time limit.
+- **`chunk_parallel`.** Up to 16 chunks at once, each on its own session. Logins are made one at a time. Rows are returned in chunk order. The first failure stops new chunks from starting; running ones finish or reach their limit.
+
+Also learned from the server: the MDX subselect wrapper fails on a large cross join, so MDX queries of that kind use the `{{chunk}}` placeholder; and the server can report an error inside a normal response, which the extension now raises.

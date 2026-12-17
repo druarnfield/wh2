@@ -22,7 +22,7 @@ All figures are single runs on one server and one database (Tabular, compatibili
 | Repository | Branch | What is there |
 |---|---|---|
 | `druarnfield/wh2` | `claude/vibrant-tesla-2it43d` | The container images, their workflows, and the write-ups. Not merged; no pull request opened. |
-| `druarnfield/xmla-extension` | `claude/chunked-execute` | Our fork of `hugr-lab/xmla-extention` (note the upstream spelling). Ten commits on top of upstream `c6112da`; the first four are listed below, the next five add chunked queries. `main` is untouched upstream. Nothing has been offered upstream. |
+| `druarnfield/xmla-extension` | `claude/chunked-execute` | Our fork of `hugr-lab/xmla-extention` (note the upstream spelling). Eleven commits on top of upstream `c6112da`; the first four are listed below, the next five add chunked queries. `main` is untouched upstream. Nothing has been offered upstream. |
 
 Fork commits, oldest first. Each is also the tip of its own branch, stacked in this order:
 
@@ -143,7 +143,7 @@ Not checked:
 ## Still open
 
 - **Errors inside a response were being read as empty results.** Fixed in the fork (tenth commit). Any earlier "zero rows" result from the upstream extension or an older image could have been a hidden server error.
-- **Chunked queries work against the server** for MDX with the `{{chunk}}` placeholder (explicit values and discovered values between bounds) and for DAX with the automatic wrapper. The MDX automatic wrapper fails on a large cross join. Untested: the server's time-limit error, `chunk_size` above 1, and a dropped connection. Details in `patched/README.md`. See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
+- **Chunked queries work against the server** for MDX with the `{{chunk}}` placeholder (explicit values and discovered values between bounds) and for DAX with the automatic wrapper. The MDX automatic wrapper fails on a large cross join. `timeout_after`, splitting a chunk stopped at that limit, and `chunk_parallel` are built but not yet run against the server. Also untested: a dropped connection. Details in `patched/README.md`. See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
 - **Memory.** `xmla_execute` holds the whole response several times over while it is unsealed and parsed. Fine at 100 MB; unknown at several GB.
 - **A larger result.** Only one size has been timed.
 - **Kerberos**, **a Multidimensional database**, and **`ATTACH ... (TYPE xmla)`** are untested. Tables reached through `ATTACH` are still all text.
