@@ -143,7 +143,7 @@ Not checked:
 ## Still open
 
 - **Errors inside a response were being read as empty results.** Fixed in the fork (tenth commit). Any earlier "zero rows" result from the upstream extension or an older image could have been a hidden server error.
-- **Chunked queries are built and partly tested against the server.** The MDX subselect wrapper fails on a large cross join; use the `{{chunk}}` placeholder there. See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
+- **Chunked queries work against the server** for MDX with the `{{chunk}}` placeholder (explicit values and discovered values between bounds) and for DAX with the automatic wrapper. The MDX automatic wrapper fails on a large cross join. Untested: the server's time-limit error, `chunk_size` above 1, and a dropped connection. Details in `patched/README.md`. See "Chunked queries" in `patched/README.md`. The five checks to run are in `docs/plans/2026-12-17-ssas-chunked-queries-plan.md`, Task 6.
 - **Memory.** `xmla_execute` holds the whole response several times over while it is unsealed and parsed. Fine at 100 MB; unknown at several GB.
 - **A larger result.** Only one size has been timed.
 - **Kerberos**, **a Multidimensional database**, and **`ATTACH ... (TYPE xmla)`** are untested. Tables reached through `ATTACH` are still all text.

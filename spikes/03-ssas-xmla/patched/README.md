@@ -90,7 +90,9 @@ First run against the server, 2026-12-17, MDX route only:
 - With the `{{chunk}}` placeholder in the MDX query, one chunk matched the hand-written query: 12,864 rows on both sides and the same sum in every numeric column.
 - The DAX wrapper (`SUMMARIZECOLUMNS` inside `CALCULATETABLE`) also matched its hand-written query.
 
-Not yet run: discovery with bounds, several chunks in one statement, and a query that hits the time limit.
+- MDX with the placeholder, values discovered between two bounds: three periods came back from one statement, one query per period on one login.
+
+Not yet run: DAX discovery, `chunk_size` above 1, a dropped connection, and a query that hits the server's time limit (so the text of that error is still unknown).
 
 ## Capturing what the server sends
 
