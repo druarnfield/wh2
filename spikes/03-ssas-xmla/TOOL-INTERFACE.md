@@ -111,4 +111,4 @@ One Tabular database, one 30-column query, 2026-12-17.
 | `chunk_on_error := 'skip'` | Works: failed chunk logged, statement succeeded |
 | Cancel by session id | Refused by the server: an ordinary account has no permission to cancel. Expect `refused: ...` in the `cancel` column; closing the connection is what stops the query |
 | Reading the log from a second connection during a run | Not yet run |
-| Whether a stopped query really ends on the server | Never verified |
+| Whether a stopped query really ends on the server | Not verifiable from an ordinary account: listing sessions is refused too. Needs a server administrator |

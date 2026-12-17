@@ -156,7 +156,7 @@ Skip and cancel, same day: two values in one run with `timeout_after := 5` and `
 
 - The statement succeeded with 0 rows. Skip works.
 - The log showed the empty period as `done` in 0.09 seconds with 0 rows, and the real one as `failed` after 5.09 seconds with the time-limit message.
-- The cancel was **refused**: the server said the account does not have permission to perform a cancel operation. So for an ordinary account, closing the connection is the only way this stops a query. Whether the server then ends the query promptly is still not verified.
+- The cancel was **refused**: the server said the account does not have permission to perform a cancel operation. So for an ordinary account, closing the connection is the only way this stops a query. Whether the server then ends the query promptly is still not verified, and cannot be from this account: listing sessions was refused as well (no permission to call the Discover method for that rowset). A server administrator would have to look.
 
 Still not run: reading the log from a second connection during a run.
 
