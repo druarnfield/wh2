@@ -19,7 +19,7 @@ Table scans through `ATTACH` use a separate streaming path and are not affected.
 
 ## The fix
 
-Branch `claude/chunked-execute` of the fork, eleven commits on top of upstream `c6112da`. The first:
+Branch `claude/chunked-execute` of the fork, twelve commits on top of upstream `c6112da`. The first:
 
 - `ReceiveMessage` reads one record at a time with the existing `ReceiveRecord` and appends each once. The 64 MiB limit on a message is kept.
 - `ParseRowset` feeds the document to the same parser in 64 KiB slices, which is how the streaming path already feeds it.
@@ -125,6 +125,18 @@ A 24-period backfill, same day: the 30-column MDX query with the placeholder, pe
 No chunk hit the limit and no login failed. One period alone takes about 13 seconds, so run one after another the same job would be around five minutes; that comparison is an estimate, not a measurement. The memory peak is mostly the four responses being decrypted and parsed at once, each about 100 MB of XML, on top of the rows already collected.
 
 Not yet checked: on the server, that a query stopped at the limit really ends; the load this puts on the server; and more than four workers.
+
+### Built for a wrapping tool
+
+The twelfth commit reshapes chunked runs for a caller that is a program. None of it has been run against the server yet.
+
+- Rows are handed to DuckDB as each chunk finishes, so memory follows the chunks in flight and not the whole run. Rows are no longer in value order.
+- `run_id` names a run; `xmla_run_log(run_id)` returns one row per chunk (values, status, seconds, rows, error) and can be read from a second connection while the run is going.
+- `chunk_on_error := 'skip'` records a failed chunk and carries on.
+- A query stopped at `timeout_after` is also cancelled by session id from another connection.
+- A failure or a cancelled statement stops the other workers within about a second.
+
+191 unit tests pass, also under the thread sanitizer. The interface a tool should code against is in `../TOOL-INTERFACE.md`.
 
 ## Capturing what the server sends
 

@@ -165,3 +165,14 @@ Three things listed under "Not included" were built in the extension after all, 
 - **`chunk_parallel`.** Up to 16 chunks at once, each on its own session. Logins are made one at a time. Rows are returned in chunk order. The first failure stops new chunks from starting; running ones finish or reach their limit.
 
 Also learned from the server: the MDX subselect wrapper fails on a large cross join, so MDX queries of that kind use the `{{chunk}}` placeholder; and the server can report an error inside a normal response, which the extension now raises.
+
+## Reshaped for a wrapping tool (2026-12-17)
+
+The caller will be a program that embeds DuckDB, not a person at a prompt. That changed four things.
+
+- **Rows stream out as chunks finish.** The chunk loop moved from planning into the scan. Planning runs chunks until one returns a result, to learn the columns. This reverses the earlier decision to collect everything first, at the price that had been named for it: types are fixed after one chunk. A declared type holds; an undeclared one (every MDX measure) is `DOUBLE` unless the first chunk shows otherwise, and a later value that does not fit is an error. Rows are in the order chunks finish.
+- **A run log replaces progress output.** `run_id` plus `xmla_run_log(run_id)`: one row per chunk, held in the process, readable from a second connection during the run.
+- **`chunk_on_error := 'skip'`** replaces all-or-nothing: the statement returns what worked and the log says what to run again.
+- **Cancel by session id** when a query is stopped at the time limit, from a second connection, in addition to closing the first.
+
+Period patterns, query-file headers and a friendlier command line were dropped: the tool owns those. The contract is in `spikes/03-ssas-xmla/TOOL-INTERFACE.md`.

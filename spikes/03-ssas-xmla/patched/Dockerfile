@@ -31,7 +31,7 @@ RUN OVERRIDE_GIT_DESCRIBE="$DUCKDB_TAG" cmake \
 # differ from the base commit are recompiled. Give a full commit id, not a branch name:
 # Docker reuses this layer whenever the text of XMLA_REF is unchanged.
 # Branch claude/limits-and-shape: upstream c6112da plus two commits.
-ARG XMLA_REF=3750a88d04c63376ac88918a0224c3e9c25dff81
+ARG XMLA_REF=cdef5907bf7f1431d3f51bea01575ccc294a4800
 RUN git fetch -q origin "$XMLA_REF" \
  && git checkout -q "$XMLA_REF" \
  && git log --oneline -1 \
