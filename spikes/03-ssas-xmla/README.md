@@ -4,6 +4,8 @@
 
 **Status: works with caveats.** Run against a real SSAS server on 2026-12-17, from the `container/` image. Names of the server, database, cubes, columns and measures are left out of this file on purpose.
 
+For the current state, including the fork of the extension and everything done after the first test, read `HANDOVER.md`.
+
 Ways to run it:
 
 - `container/`: a Docker image with DuckDB, the extension, and the NTLM libraries, plus a command that runs your own MDX or DAX files.
