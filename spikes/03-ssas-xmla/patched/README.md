@@ -104,7 +104,13 @@ The eleventh commit adds three things, none yet run against the server:
 
 179 unit tests pass, also under the thread sanitizer. The real socket deadline and several real logins at once are not covered by those tests.
 
-Against the server, 2026-12-17: three periods asked for as one chunk with `timeout_after := 20` came back complete in 82 seconds, including typing the password. One period takes about 13 seconds, so the three-period query was stopped at the limit and its halves run, which is the splitting working over a real connection. Not yet run: a single value hitting the limit, `chunk_parallel`, and a check on the server that a stopped query really ends.
+Against the server, 2026-12-17: three periods asked for as one chunk with `timeout_after := 20` came back complete in 82 seconds, including typing the password. One period takes about 13 seconds, so the three-period query was stopped at the limit and its halves run, which is the splitting working over a real connection. 
+Same day:
+
+- `chunk_parallel := 3` over the same three periods returned the same rows in 20.6 seconds, including the password prompt and container start. Three logins in one process worked.
+- A single period with `timeout_after := 5` failed after 5 seconds with `chunk <value> was stopped at the time limit after 5 s`, as designed.
+
+Not yet checked: on the server, that a query stopped this way really ends; a sequential timing of the same three periods for a like-for-like comparison; and more than three workers.
 
 ## Capturing what the server sends
 
