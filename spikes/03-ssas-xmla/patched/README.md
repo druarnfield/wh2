@@ -87,7 +87,10 @@ First run against the server, 2026-12-17, MDX route only:
 - The 30-column test query returned nothing, chunked or with the same subselect written by hand. The capture showed why: the server had answered with an error inside a normal response ("cannot operate on a set with more than 4,294,967,296 tuples"). The same query with the member written on the axis runs. So the MDX wrapper cannot be relied on for a large cross join; the `{{chunk}}` placeholder is the route for those.
 - That exposed a bug in the extension, upstream included: an error sent inside a response, with no SOAP fault, was read as an empty result. The tenth commit fixes it, so such a query now fails with the server's message. 173 unit tests pass.
 
-Not yet run: the DAX wrapper, discovery, several chunks, and the placeholder.
+- With the `{{chunk}}` placeholder in the MDX query, one chunk matched the hand-written query: 12,864 rows on both sides and the same sum in every numeric column.
+- The DAX wrapper (`SUMMARIZECOLUMNS` inside `CALCULATETABLE`) also matched its hand-written query.
+
+Not yet run: discovery with bounds, several chunks in one statement, and a query that hits the time limit.
 
 ## Capturing what the server sends
 
