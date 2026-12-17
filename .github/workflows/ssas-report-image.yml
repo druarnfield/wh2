@@ -1,0 +1,38 @@
+name: ssas-test report image
+
+# Layers the `report` command onto the already published ssas-test image and publishes the
+# result as ghcr.io/<owner>/wh2-ssas-test:report. Nothing is compiled, so this takes about a minute.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "spikes/03-ssas-xmla/report/**"
+      - ".github/workflows/ssas-report-image.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: spikes/03-ssas-xmla/report
+          push: true
+          build-args: |
+            BASE=ghcr.io/${{ github.repository_owner }}/wh2-ssas-test:duckdb-2.0.1
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/wh2-ssas-test:report
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=ssas-test plus the report command

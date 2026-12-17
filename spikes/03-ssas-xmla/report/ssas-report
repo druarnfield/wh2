@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# Run MDX/DAX query files against SSAS and write one summary with no data values in it:
+# what the server is, whether each query ran, how long it took, and for every column the
+# name and type the extension reported plus how many values would cast to a real type.
+# Runs inside the ssas-test image; see README.md in this folder.
+set -uo pipefail
+
+EXT=/opt/xmla/xmla.duckdb_extension
+: "${SSAS_PORT:=2383}"
+: "${SSAS_MECHANISM:=ntlm}"
+: "${SSAS_REPORT_FILE:=/out/report.md}"
+
+die() { printf 'ssas-test report: %s\n' "$*" >&2; exit 2; }
+
+# The next four helpers mirror ssas-test in the base image, which cannot be sourced.
+sq() { printf '%s' "$1" | sed "s/'/''/g"; }
+
+load_password() {
+  if [ -z "${SSAS_PASSWORD:-}" ] && [ -n "${SSAS_PASSWORD_FILE:-}" ]; then
+    [ -r "$SSAS_PASSWORD_FILE" ] || die "cannot read SSAS_PASSWORD_FILE ($SSAS_PASSWORD_FILE)"
+    SSAS_PASSWORD="$(head -n 1 "$SSAS_PASSWORD_FILE" | tr -d '\r')"
+  fi
+  if [ -z "${SSAS_PASSWORD:-}" ] && [ -n "${SSAS_USER:-}" ]; then
+    [ -t 0 ] || die "no password: set SSAS_PASSWORD or SSAS_PASSWORD_FILE, or run with 'docker run -it' to be prompted"
+    IFS= read -r -s -p "Password for ${SSAS_USER}: " SSAS_PASSWORD; echo >&2
+  fi
+}
+
+require_connection() {
+  [ -n "${SSAS_HOST:-}" ] || die "SSAS_HOST is required"
+  case "$SSAS_PORT" in ''|*[!0-9]*) die "SSAS_PORT must be a number";; esac
+  if [ "$SSAS_MECHANISM" = "ntlm" ] && [ -z "${SSAS_USER:-}" ]; then die "SSAS_USER is required for ntlm"; fi
+  load_password
+}
+
+# The secret is created from a process substitution, so the password is never on a command line.
+init_sql() {
+  printf ".output /dev/null\n"
+  printf "LOAD '%s';\n" "$EXT"
+  printf "CREATE OR REPLACE SECRET ssas (TYPE xmla, HOST '%s', PORT %s, MECHANISM '%s'" \
+    "$(sq "$SSAS_HOST")" "$SSAS_PORT" "$(sq "$SSAS_MECHANISM")"
+  [ -n "${SSAS_USER:-}" ]     && printf ", USER '%s'" "$(sq "$SSAS_USER")"
+  [ -n "${SSAS_PASSWORD:-}" ] && printf ", PASSWORD '%s'" "$(sq "$SSAS_PASSWORD")"
+  [ -n "${SSAS_SPN:-}" ]      && printf ", SPN '%s'" "$(sq "$SSAS_SPN")"
+  printf ");\n"
+  printf ".output\n"
+}
+
+# DuckDB with the SSAS connection set up.
+ddb() { duckdb -no-agent -unsigned -init <(init_sql) "$@"; }
+
+catalog_arg() { [ -n "${SSAS_CATALOG:-}" ] && printf ", catalog := '%s'" "$(sq "$SSAS_CATALOG")" || true; }
+
+now() { date +%s.%N; }
+elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
+
+# The error DuckDB printed, without its start-up noise, as an indented block.
+error_block() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -v -e 'Loading resources from' -e '^[[:space:]]*$' | head -n 12 | sed 's/^/    /'; }
+
+# Run one statement against the server and append the result as a markdown table,
+# or the error if it failed. A failure here never stops the report.
+section_sql() {
+  if ddb -markdown -c "$1" >"$WORK/o" 2>"$WORK/e" && [ -s "$WORK/o" ]; then
+    cat "$WORK/o" >>"$REPORT"
+  else
+    { echo "Not available. The server or the extension answered:"; echo; error_block "$WORK/e"; } >>"$REPORT"
+  fi
+  echo >>"$REPORT"
+}
+
+# Profiles the `result` table of the database it is run in. Reads and writes files in the
+# current directory. Every value is looked at as text, which is how the extension returns it.
+profile_sql() {
+  cat <<'SQL'
+CREATE TEMP TABLE cols AS
+  SELECT column_index AS i, column_name AS name, data_type AS reported,
+         regexp_extract_all(column_name, '\[([^\]]*)\]', 1) AS parts,
+         trim(regexp_extract(column_name, '^([^\[]*)\[', 1), ' ''') AS dax_table
+  FROM duckdb_columns() WHERE schema_name = 'main' AND table_name = 'result';
+
+CREATE TEMP TABLE long AS
+  SELECT name, trim(v) AS v
+  FROM (UNPIVOT (SELECT COLUMNS(*)::VARCHAR FROM result) ON COLUMNS(*) INTO NAME name VALUE v);
+
+CREATE TEMP TABLE prof AS
+  SELECT name,
+    count(*) AS non_null,
+    count(*) FILTER (v = '') AS empty,
+    count(*) FILTER (regexp_full_match(v, '[+-]?\d+') AND TRY_CAST(v AS BIGINT) IS NOT NULL) AS ints,
+    count(*) FILTER (regexp_full_match(v, '[+-]?0\d+')) AS lead_zero,
+    count(*) FILTER (regexp_full_match(v, '[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?') AND TRY_CAST(v AS DOUBLE) IS NOT NULL) AS nums,
+    count(*) FILTER (regexp_full_match(v, '[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+')) AS e_notation,
+    count(*) FILTER (NOT regexp_full_match(v, '[-+.\deE]*') AND TRY_CAST(v AS TIMESTAMP) IS NOT NULL) AS stamps,
+    count(*) FILTER (lower(v) IN ('true', 'false')) AS bools
+  FROM long GROUP BY name;
+
+-- A shorter name: the last part of an MDX unique name, or the column of a DAX Table[Column].
+-- [..].[Level].[MEMBER_CAPTION] becomes Level; other MEMBER_ properties keep a suffix.
+CREATE TEMP TABLE named AS
+  WITH base AS (
+    SELECT i,
+      CASE WHEN len(parts) = 0 THEN name
+           WHEN len(parts) >= 2 AND parts[-1] = 'MEMBER_CAPTION' THEN parts[-2]
+           WHEN len(parts) >= 2 AND parts[-1] LIKE 'MEMBER\_%' ESCAPE '\'
+             THEN parts[-2] || ' ' || lower(replace(parts[-1], 'MEMBER_', ''))
+           ELSE parts[-1] END AS short,
+      CASE WHEN len(parts) >= 2 THEN parts[1] ELSE dax_table END AS qualifier
+    FROM cols),
+  qualified AS (
+    SELECT i, CASE WHEN count(*) OVER (PARTITION BY lower(short)) > 1 AND coalesce(qualifier, '') <> ''
+                   THEN qualifier || ' ' || short ELSE short END AS q
+    FROM base)
+  SELECT i, CASE WHEN count(*) OVER (PARTITION BY lower(q)) > 1 THEN q || ' ' || i ELSE q END AS suggested_name
+  FROM qualified;
+
+CREATE TEMP TABLE verdict AS
+  SELECT c.i, c.name, c.reported, n.suggested_name,
+    coalesce(p.non_null, 0) AS non_null, coalesce(p.empty, 0) AS empty,
+    coalesce(p.ints, 0) AS ints, coalesce(p.nums, 0) AS nums,
+    coalesce(p.e_notation, 0) AS e_notation, coalesce(p.stamps, 0) AS stamps,
+    CASE
+      WHEN c.reported <> 'VARCHAR' THEN c.reported
+      WHEN coalesce(p.non_null, 0) - coalesce(p.empty, 0) = 0 THEN 'VARCHAR'
+      WHEN p.ints = p.non_null - p.empty AND p.lead_zero = 0 THEN 'BIGINT'
+      WHEN p.ints = p.non_null - p.empty THEN 'VARCHAR'
+      WHEN p.nums = p.non_null - p.empty THEN 'DOUBLE'
+      WHEN p.stamps = p.non_null - p.empty THEN 'TIMESTAMP'
+      WHEN p.bools = p.non_null - p.empty THEN 'BOOLEAN'
+      ELSE 'VARCHAR' END AS suggested_type,
+    CASE
+      WHEN c.reported <> 'VARCHAR' THEN 'already typed'
+      WHEN coalesce(p.non_null, 0) - coalesce(p.empty, 0) = 0 THEN 'no values to judge'
+      WHEN p.ints = p.non_null - p.empty AND p.lead_zero > 0 THEN 'digits with leading zeros, kept as text'
+      ELSE '' END AS note
+  FROM cols c JOIN named n USING (i) LEFT JOIN prof p USING (name);
+
+.mode markdown
+.output summary.md
+SELECT (SELECT count(*) FROM result) AS "rows",
+       count(*) AS "columns",
+       count(*) FILTER (reported = 'VARCHAR') AS "columns reported as text",
+       count(*) FILTER (suggested_type NOT IN ('VARCHAR') AND reported = 'VARCHAR') AS "text columns that are really typed",
+       count(*) FILTER (e_notation > 0) AS "columns with E notation",
+       count(*) FILTER (suggested_name <> name) AS "columns with a shorter name"
+FROM verdict;
+
+.output columns.md
+SELECT i AS "#", name AS "column as returned", reported AS "reported type",
+       non_null AS "non-null", empty AS "empty text", ints AS "integers", nums AS "numbers",
+       e_notation AS "E notation", stamps AS "timestamps",
+       suggested_type AS "suggested type", suggested_name AS "suggested name", note
+FROM verdict ORDER BY i;
+
+-- A SELECT that applies the suggested types and names, then a run of it to prove it works.
+.mode list
+.headers off
+.output typed.sql
+SELECT 'CREATE OR REPLACE TABLE typed AS' || chr(10) || 'SELECT' || chr(10)
+    || string_agg('  '
+         || CASE WHEN suggested_type = reported THEN '"' || replace(name, '"', '""') || '"'
+                 ELSE 'TRY_CAST(NULLIF(trim("' || replace(name, '"', '""') || '"), '''') AS ' || suggested_type || ')' END
+         || ' AS "' || replace(suggested_name, '"', '""') || '"', ',' || chr(10) ORDER BY i)
+    || chr(10) || 'FROM result;'
+FROM verdict;
+.output
+.read typed.sql
+.mode markdown
+.headers on
+.output typed_check.md
+SELECT (SELECT count(*) FROM typed) AS "rows after casting",
+       (SELECT count(*) FROM duckdb_columns() WHERE schema_name = 'main' AND table_name = 'typed' AND data_type <> 'VARCHAR') AS "typed columns",
+       (SELECT count(*) FROM duckdb_columns() WHERE schema_name = 'main' AND table_name = 'typed') AS "columns";
+.output
+SQL
+}
+
+report_query() {
+  local f="$1" base kind first db="$WORK/q.duckdb" start secs
+  base="$(basename "${f%.*}")"
+  {
+    echo "## Query: $(basename "$f")"
+    echo
+  } >>"$REPORT"
+  if [ ! -r "$f" ]; then
+    printf 'Could not read the file.\n\n' >>"$REPORT"; return 1
+  fi
+  first="$(tr -s '[:space:]' '\n' <"$f" | grep -m1 . | tr '[:lower:]' '[:upper:]')"
+  case "$first" in
+    EVALUATE*|DEFINE*|VAR*) kind="DAX" ;;
+    SELECT*|WITH*)          kind="MDX" ;;
+    *)                      kind="unknown (first word is not SELECT, WITH, EVALUATE, DEFINE or VAR)" ;;
+  esac
+
+  rm -f "$db" "$db.wal" "$WORK"/summary.md "$WORK"/columns.md "$WORK"/typed.sql "$WORK"/typed_check.md
+  start="$(now)"
+  if ! ddb "$db" -bail \
+      -c "SET VARIABLE stmt = (SELECT trim(content, E' \n\r\t;') FROM read_text('$(sq "$f")'));" \
+      -c "CREATE TABLE result AS SELECT * FROM xmla_execute('secret=ssas', getvariable('stmt')$(catalog_arg));" \
+      >"$WORK/o" 2>"$WORK/e"; then
+    secs="$(elapsed "$start")"
+    {
+      echo "- Language: $kind"
+      echo "- Result: **failed** after $secs s"
+      echo
+      error_block "$WORK/e"
+      echo
+    } >>"$REPORT"
+    return 1
+  fi
+  secs="$(elapsed "$start")"
+  {
+    echo "- Language: $kind"
+    echo "- Result: **ran**"
+    echo "- Seconds: $secs (connecting, logging in and fetching every row)"
+    echo
+  } >>"$REPORT"
+
+  if ! (cd "$WORK" && profile_sql | duckdb -no-agent -bail q.duckdb) >"$WORK/o" 2>"$WORK/e"; then
+    # The column table is written before the casting step, so keep it if it got that far.
+    [ -s "$WORK/summary.md" ] && { cat "$WORK/summary.md"; echo; } >>"$REPORT"
+    [ -s "$WORK/columns.md" ] && { cat "$WORK/columns.md"; echo; } >>"$REPORT"
+    { echo "The query ran, but the report could not finish profiling its columns:"; echo; error_block "$WORK/e"; echo; } >>"$REPORT"
+    return 1
+  fi
+  {
+    cat "$WORK/summary.md"
+    echo
+    echo "The counts below are numbers of values, never the values. A column is given a type only if every non-empty value casts to it."
+    echo
+    cat "$WORK/columns.md"
+    echo
+    echo "Applying the suggested types and names worked:"
+    echo
+    cat "$WORK/typed_check.md"
+    echo
+    echo "The statement that did it. Point it at the Parquet file that \`run\` saves:"
+    echo
+    echo '```sql'
+    tail -n +2 "$WORK/typed.sql" | sed "s|^FROM result;\$|FROM '$(sq "$base").parquet';|"
+    echo '```'
+    echo
+  } >>"$REPORT"
+}
+
+main() {
+  [ "$#" -ge 1 ] || set -- /queries
+  [ -n "${SSAS_CATALOG:-}" ] || die "SSAS_CATALOG is required for report"
+  require_connection
+
+  local files=() a f failed=0 ran=0
+  for a in "$@"; do
+    if [ -d "$a" ]; then
+      while IFS= read -r f; do files+=("$f"); done < <(find "$a" -maxdepth 1 -type f \( -name '*.mdx' -o -name '*.dax' \) | sort)
+    else
+      files+=("$a")
+    fi
+  done
+  [ "${#files[@]}" -ge 1 ] || die "no .mdx or .dax files found in: $*"
+
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' EXIT
+  REPORT="$WORK/report.md"
+
+  {
+    echo "# SSAS from Linux: test report"
+    echo
+    echo "Holds names (database, cubes, columns, measures) and counts, but no data values, hostname or user name."
+    echo "Error messages are copied as the server sent them, so read those before sharing."
+    echo
+    echo "## Setup"
+    echo
+    echo "- Date (UTC): $(date -u '+%Y-%m-%d %H:%M')"
+    echo "- DuckDB: $(duckdb -no-agent --version 2>/dev/null | head -n 1)"
+    echo "- xmla extension: $(duckdb -no-agent -unsigned -list -noheader -c "LOAD '$EXT'; SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'xmla';" 2>/dev/null | tail -n 1)"
+    echo "- Login mechanism: $SSAS_MECHANISM"
+    if [ "$SSAS_PORT" = "2383" ]; then echo "- Port: 2383 (default instance)"; else echo "- Port: not 2383 (named instance or custom port)"; fi
+    echo "- Database: $SSAS_CATALOG"
+    echo
+    echo "## Server"
+    echo
+    echo "Version, from DISCOVER_PROPERTIES:"
+    echo
+  } >"$REPORT"
+  echo "report: asking the server what it is" >&2
+  section_sql "SELECT PropertyName AS property, PropertyValue AS value FROM xmla_discover('secret=ssas', 'DISCOVER_PROPERTIES') WHERE PropertyName IN ('DBMSVersion', 'ProviderVersion', 'ProviderName', 'ServerMode');"
+  {
+    echo "This database, from DBSCHEMA_CATALOGS. TYPE 0 is Multidimensional; 1 or 2 is Tabular:"
+    echo
+  } >>"$REPORT"
+  section_sql "SELECT COLUMNS(lambda c: c IN ('COMPATIBILITY_LEVEL', 'TYPE', 'VERSION')) FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS') WHERE CATALOG_NAME = '$(sq "$SSAS_CATALOG")';"
+  {
+    echo "What is visible to this login:"
+    echo
+  } >>"$REPORT"
+  section_sql "SELECT (SELECT count(*) FROM xmla_discover('secret=ssas', 'DBSCHEMA_CATALOGS')) AS databases, (SELECT count(*) FROM xmla_discover('secret=ssas', 'MDSCHEMA_CUBES'$(catalog_arg))) AS \"cubes in this database\", (SELECT count(*) FROM xmla_discover('secret=ssas', 'MDSCHEMA_MEASURES'$(catalog_arg))) AS \"measures in this database\";"
+
+  for f in "${files[@]}"; do
+    echo "report: running $(basename "$f")" >&2
+    if report_query "$f"; then ran=$((ran + 1)); else failed=$((failed + 1)); fi
+  done
+
+  {
+    echo "## Totals"
+    echo
+    echo "- Queries that ran and were profiled: $ran"
+    echo "- Queries that failed: $failed"
+  } >>"$REPORT"
+
+  cat "$REPORT"
+  local dir; dir="$(dirname "$SSAS_REPORT_FILE")"
+  if [ -d "$dir" ] && [ -w "$dir" ]; then
+    cp "$REPORT" "$SSAS_REPORT_FILE" && echo "report: saved $SSAS_REPORT_FILE" >&2
+  else
+    echo "report: not saved to a file ($dir is not mounted or not writable); the report is the text above" >&2
+  fi
+  [ "$failed" -eq 0 ]
+}
+
+main "$@"

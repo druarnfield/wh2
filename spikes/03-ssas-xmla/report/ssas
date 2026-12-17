@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Entry point: adds the `report` command and hands everything else to ssas-test unchanged.
+case "${1:-help}" in
+  report) shift; exec ssas-report "$@" ;;
+  help|-h|--help)
+    ssas-test help
+    cat <<'USAGE'
+
+Added by the :report image
+  report [FILE|DIR ...]  run the query files (default: every .mdx/.dax in /queries) and write
+                         one summary with no data values: server version, and per query the
+                         time, row count, column names and types, and how many values cast
+                         to a real type. Saved to /out/report.md if /out is mounted.
+USAGE
+    ;;
+  *) exec ssas-test "$@" ;;
+esac
