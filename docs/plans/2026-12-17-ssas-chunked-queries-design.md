@@ -89,7 +89,7 @@ Used when `chunk_values` is omitted. One query on the same connection, before th
 - DAX column: `EVALUATE VALUES('Table'[Column])`.
 - MDX hierarchy: the `MDSCHEMA_MEMBERS` rowset restricted to that hierarchy, taking each member's key and leaving out the All member.
 
-Blank values are dropped. The rest are sorted as text, ascending, then cut by `chunk_from` and `chunk_to`. If nothing is left the result is empty: zero rows, and the columns of a query run with an empty value list.
+Blank values are dropped. The rest are sorted as text, ascending, then cut by `chunk_from` and `chunk_to`. If nothing is left it is an error that names the column and the bounds. Returning an empty result would need the result's columns, which are only known by running a query.
 
 Discovery returns every value the column has, including ones with no data (future periods, for example). Each costs a query that returns nothing. `chunk_to` is how the caller avoids that.
 
@@ -125,7 +125,7 @@ Without a server (the fork's hermetic unit tests):
 
 - `chunk_column` parsing: both shapes, quoted table names, rejected input.
 - Literals: text, numbers, dates, escaping in both languages.
-- Grouping and bounds, including a last short chunk and an empty result.
+- Grouping and bounds, including a last short chunk and bounds that leave nothing.
 - Placeholder substitution in DAX and MDX.
 - DAX wrapper: plain `EVALUATE`; with `DEFINE`; with `ORDER BY` and `START AT`; keywords inside strings, bracketed names and comments; two `EVALUATE`s refused.
 - MDX wrapper: plain `FROM [Cube]`; with `WITH` members; with `WHERE`; `FROM` inside a string or comment; an existing subselect.
